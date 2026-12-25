@@ -44,7 +44,7 @@ enum Backups {
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-        guard let entries = (root?["localStorage"] ?? root) as? [String: String], !entries.isEmpty else {
+        guard let entries = (root?["localStorage"] ?? root as Any) as? [String: String], !entries.isEmpty else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return entries

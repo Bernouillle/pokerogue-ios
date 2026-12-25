@@ -6,6 +6,7 @@ set -euo pipefail
 app=$1 updates=$2
 bundle=de.bernouillle.pokerogue
 mkdir -p test-results
+log=$PWD/test-results/server.log
 
 device=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -19,11 +20,13 @@ data=$(xcrun simctl get_app_container "$device" $bundle data)
 
 serve() {
   if [ -n "${server:-}" ]; then kill "$server"; wait "$server" 2>/dev/null || true; fi
-  (cd "$1" && exec python3 -m http.server 8123 --bind 127.0.0.1 > /dev/null 2>&1) &
+  (cd "$1" && exec python3 -m http.server 8123 --bind 127.0.0.1 >> "$log" 2>&1) &
   server=$!
-  sleep 1
+  echo "== Server fuer $1" >> "$log"
+  for _ in $(seq 1 60); do curl -s -m 2 -o /dev/null http://127.0.0.1:8123/ && return; sleep 1; done
+  echo "::error::Testserver startet nicht"; exit 1
 }
-trap 'kill "${server:-}" 2>/dev/null || true' EXIT
+trap 'cat "$log"; kill "${server:-}" 2>/dev/null || true' EXIT
 
 launch() { # Name, Boot-Zeitlimit, Querformat (leer = hoch)
   local name=$1 out=$data/Documents/smoke-result.json

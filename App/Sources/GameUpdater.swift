@@ -136,6 +136,7 @@ final class GameUpdater {
     private func download(_ name: String, progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
         var request = URLRequest(url: source.appendingPathComponent(name))
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        NSLog("Spiel-Update: lade %@", name)
         var observation: NSKeyValueObservation?
         defer { observation?.invalidate() }
         return try await withCheckedThrowingContinuation { continuation in
