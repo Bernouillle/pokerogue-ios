@@ -77,7 +77,7 @@ final class Autopilot: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(
         _ controller: WKUserContentController,
         didReceive message: WKScriptMessage,
-        replyHandler: @escaping (Any?, String?) -> Void
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
     ) {
         guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == GameSchemeHandler.scheme,
               let body = message.body as? [String: Any], let op = body["op"] as? String

@@ -4,8 +4,8 @@ import WebKit
 /// Liefert das Spiel ueber pokerogue://game/ aus. Der feste Ursprung haelt den Spielstand
 /// (localStorage) stabil, auch wenn sich die Spielversion aendert.
 final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
-    static let scheme = "pokerogue"
-    static let startURL = URL(string: "pokerogue://game/index.html")!
+    nonisolated static let scheme = "pokerogue"
+    nonisolated static let startURL = URL(string: "pokerogue://game/index.html")!
 
     var content: GameContent
     private var active: [ObjectIdentifier: WKURLSchemeTask] = [:]
@@ -36,7 +36,7 @@ final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         active.removeValue(forKey: ObjectIdentifier(task))
     }
 
-    private static func respond(to request: URLRequest, content: GameContent) -> (HTTPURLResponse, Data) {
+    nonisolated private static func respond(to request: URLRequest, content: GameContent) -> (HTTPURLResponse, Data) {
         let url = request.url ?? startURL
         var path = url.path(percentEncoded: false)
         while path.hasPrefix("/") { path.removeFirst() }
@@ -66,7 +66,7 @@ final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         return reply(200, headers, data)
     }
 
-    private static func byteRange(_ header: String?, count: Int) -> Range<Int>? {
+    nonisolated private static func byteRange(_ header: String?, count: Int) -> Range<Int>? {
         guard let header, header.hasPrefix("bytes="), count > 0 else { return nil }
         let parts = header.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return nil }
@@ -79,7 +79,7 @@ final class GameSchemeHandler: NSObject, WKURLSchemeHandler {
         return end >= start ? start..<(end + 1) : nil
     }
 
-    private static func mimeType(_ path: String) -> String {
+    nonisolated private static func mimeType(_ path: String) -> String {
         switch (path as NSString).pathExtension.lowercased() {
         case "html": return "text/html; charset=utf-8"
         case "js": return "text/javascript; charset=utf-8"
