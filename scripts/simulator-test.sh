@@ -71,4 +71,9 @@ expect rueckfall "$common and r['content'] == r['base'] + 1 and p['marker'] == '
 launch danach 240
 expect danach "$common and r['content'] == r['base'] + 1 and p['runs'] == 3 and 'upToDate' in r['update']"
 rmdir test-results/leer
+
+# Startauswahl, nur als Bild
+SIMCTL_CHILD_UPDATE_URL=http://127.0.0.1:8123/ xcrun simctl launch --terminate-running-process "$device" $bundle
+sleep 8
+xcrun simctl io "$device" screenshot test-results/startauswahl.png > /dev/null 2>&1
 echo "Alle Pruefungen bestanden"

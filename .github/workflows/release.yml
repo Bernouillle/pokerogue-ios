@@ -119,7 +119,7 @@ jobs:
       - name: Im Simulator testen
         run: scripts/simulator-test.sh build/Debug-iphonesimulator/PokeRogue.app out-test
 
-      - name: Bilder ins Protokoll (voruebergehend)
+      - name: Bilder ins Protokoll (JPEG als Base64)
         if: always()
         run: |
           for f in test-results/*.png; do
