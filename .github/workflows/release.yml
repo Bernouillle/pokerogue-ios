@@ -1,0 +1,173 @@
+name: Release
+
+# - taeglich: hat PokeRogue (Branch main) eine neue Version, wird sie gebaut, im iPhone-Simulator
+#   getestet und als Spiel-Update veroeffentlicht. Installierte Apps laden sie beim Oeffnen nach.
+# - bei App-Aenderungen auf dem Hauptzweig oder von Hand: zusaetzlich eine neue App (IPA).
+# - auf anderen Branches: nur bauen und testen.
+
+on:
+  schedule:
+    - cron: "30 4 * * *" # 05:30 Uhr deutscher Winterzeit
+  push:
+    paths-ignore: ["**.md", apps.json, game-version.json, LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  game:
+    name: Spiel bauen und verpacken
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      app: ${{ steps.check.outputs.app }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Neue PokeRogue-Version suchen
+        id: check
+        run: |
+          commit=$(git ls-remote https://github.com/pagefaultgames/pokerogue.git refs/heads/main | cut -f1)
+          [ -n "$commit" ] || { echo "::error::PokeRogue main nicht gefunden"; exit 1; }
+          app=${{ github.event_name != 'schedule' }}
+          build=$app
+          [ "$commit" = "$(jq -r .commit game-version.json)" ] || build=true
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "PokeRogue $commit, bauen: $build, neue App: $app" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v5
+        if: steps.check.outputs.build == 'true'
+        with:
+          node-version: 24
+
+      - name: Spiel bauen
+        if: steps.check.outputs.build == 'true'
+        run: |
+          corepack enable
+          node scripts/build-game.mjs ${{ steps.check.outputs.commit }}
+
+      - name: Verpacken (nur Aenderungen gegenueber der letzten Version)
+        if: steps.check.outputs.build == 'true'
+        run: |
+          mkdir -p prev
+          # Nur ein wirklich fehlendes Release bedeutet "erste Version"; andere Fehler brechen ab.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/spieldaten" --jq '.[].ref')
+          if echo "$tags" | grep -qx refs/tags/spieldaten; then
+            gh release download spieldaten -p latest.json -D prev
+            gh release download spieldaten -p "$(jq -r .manifest.name prev/latest.json)" -D prev
+          fi
+          previous=$(ls prev/manifest-*.bin 2>/dev/null || true)
+          node scripts/pack.mjs --commit ${{ steps.check.outputs.commit }} ${previous:+--previous "$previous"}
+          cat out/result.json >> "$GITHUB_STEP_SUMMARY"
+          scripts/test-updates.sh "$(ls out/manifest-*.bin 2>/dev/null || echo "$previous")" ${{ steps.check.outputs.commit }}
+
+      - uses: actions/cache/save@v4
+        if: steps.check.outputs.build == 'true'
+        with:
+          path: |
+            out
+            out-test
+          key: spiel-${{ github.run_id }}-${{ github.run_attempt }}
+
+  ios:
+    name: App bauen, testen, veroeffentlichen
+    needs: game
+    if: needs.game.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APP: ${{ needs.game.outputs.app }}
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            out
+            out-test
+          key: spiel-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: spiel-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      - name: Projekt erzeugen
+        run: |
+          mv out/base.bin out/base-manifest.json App/Resources/
+          curl -fsSL --retry 3 -o App/Resources/autopilot.js \
+            https://raw.githubusercontent.com/Bernouillle/pokerogue-desktop/main/autopilot/autopilot.js
+          brew install --quiet xcodegen
+          xcodegen generate
+
+      - name: Fuer den Simulator bauen
+        run: |
+          set -o pipefail
+          xcodebuild -project PokeRogue.xcodeproj -target PokeRogue -configuration Debug -sdk iphonesimulator \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" -quiet
+
+      - name: Im Simulator testen
+        run: scripts/simulator-test.sh build/Debug-iphonesimulator/PokeRogue.app out-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: test-results
+          if-no-files-found: ignore
+
+      - name: IPA bauen (unsigniert, AltStore signiert beim Installieren)
+        if: env.APP == 'true'
+        run: |
+          rm -rf build/Debug-iphonesimulator
+          xcodebuild -project PokeRogue.xcodeproj -target PokeRogue -configuration Release -sdk iphoneos \
+            MARKETING_VERSION=$VERSION CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build" -quiet
+          mkdir Payload && mv build/Release-iphoneos/PokeRogue.app Payload/
+          zip -qry -1 PokeRogue.ipa Payload
+          ls -l PokeRogue.ipa
+
+      - name: Spiel-Update veroeffentlichen
+        if: github.ref_name == github.event.repository.default_branch
+        run: |
+          if [ -f out/latest.json ]; then
+            gh release view spieldaten > /dev/null 2>&1 || gh release create spieldaten --prerelease \
+              --target "$GITHUB_SHA" --title "Spieldaten" \
+              --notes "Wird von der App automatisch geladen. Zum Installieren bitte das neueste App-Release nehmen."
+            for f in out/pack-*.bin out/manifest-*.bin; do
+              [ -f "$f" ] && gh release upload spieldaten "$f" --clobber
+            done
+            # Zuletzt: erst jetzt sehen die Apps die neue Version
+            gh release upload spieldaten out/latest.json --clobber
+          fi
+
+      - name: App veroeffentlichen
+        if: env.APP == 'true' && github.ref_name == github.event.repository.default_branch
+        run: |
+          game=$(jq -r .game out/result.json)
+          gh release create "v$VERSION" PokeRogue.ipa --target "$GITHUB_SHA" --title "PokeRogue iOS $VERSION" \
+            --notes "Enthält PokeRogue $game. Installation: siehe README."
+          node scripts/altstore-source.mjs "$VERSION" ${{ github.run_number }} "$(stat -f %z PokeRogue.ipa)" "Enthält PokeRogue $game."
+
+      - name: Stand festhalten
+        if: github.ref_name == github.event.repository.default_branch
+        run: |
+          jq -n --arg commit "${{ needs.game.outputs.commit }}" --slurpfile r out/result.json \
+            '{commit: $commit, game: $r[0].game, content: $r[0].content}' > game-version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add game-version.json apps.json
+          git diff --cached --quiet && exit 0
+          git commit -qm "PokeRogue $(jq -r .game out/result.json), Spieldaten $(jq -r .content out/result.json)"
+          git pull -q --rebase origin "$GITHUB_REF_NAME"
+          git push -q origin "HEAD:$GITHUB_REF_NAME"

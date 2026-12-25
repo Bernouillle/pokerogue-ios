@@ -1,0 +1,15 @@
+node_modules/
+/pokerogue
+/out/
+/out-test/
+/prev/
+/test-results/
+/Payload/
+*.ipa
+/build/
+*.xcodeproj
+/App/Info.plist
+/App/Resources/base.bin
+/App/Resources/base-manifest.json
+/App/Resources/autopilot.js
+.DS_Store

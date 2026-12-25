@@ -1,0 +1,21 @@
+{
+  "name": "PokeRogue iOS",
+  "subtitle": "Inoffizielles Fanprojekt",
+  "website": "https://github.com/Bernouillle/pokerogue-ios",
+  "iconURL": "https://raw.githubusercontent.com/Bernouillle/pokerogue-ios/HEAD/App/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "apps": [
+    {
+      "name": "PokeRogue",
+      "bundleIdentifier": "de.bernouillle.pokerogue",
+      "developerName": "Bernouillle",
+      "subtitle": "PokeRogue offline und online",
+      "localizedDescription": "PokeRogue als App, offline spielbar. Neue Spielversionen lädt die App beim Öffnen selbst nach. Inoffizielles, nicht kommerzielles Fanprojekt.",
+      "iconURL": "https://raw.githubusercontent.com/Bernouillle/pokerogue-ios/HEAD/App/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "tintColor": "#DA3838",
+      "category": "games",
+      "versions": [],
+      "appPermissions": { "entitlements": [], "privacy": {} }
+    }
+  ],
+  "news": []
+}
