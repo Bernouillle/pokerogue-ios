@@ -112,7 +112,39 @@ try {
   await page.waitForFunction(() => __pokerogue.game.scene.getScene("battle").currentBattle?.waveIndex >= 1, null, { timeout: 90_000 });
   await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
   await page.waitForTimeout(3_000);
-  await page.screenshot({ path: "test-results/web-autopilot.png" });
+  // Wird wirklich etwas gezeichnet? Direkt nach dem Zeichnen Bildpunkte lesen, 12 Sekunden lang.
+  const drawing = page.evaluate(
+    () =>
+      new Promise(resolve => {
+        const { game } = __pokerogue;
+        const { gl } = game.renderer;
+        const seen = { bilder: 0, schwarz: 0 };
+        const pixel = new Uint8Array(4);
+        const look = () => {
+          if (seen.bilder++ % 15) return;
+          let lit = 0;
+          for (let x = 1; x < 10; x++) {
+            for (let y = 1; y < 6; y++) {
+              gl.readPixels((gl.drawingBufferWidth * x) / 10, (gl.drawingBufferHeight * y) / 6, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+              if (pixel[0] + pixel[1] + pixel[2] > 24) lit++;
+            }
+          }
+          seen.geprueft = (seen.geprueft ?? 0) + 1;
+          if (lit < 5) seen.schwarz++;
+        };
+        game.events.on("postrender", look);
+        setTimeout(() => {
+          game.events.off("postrender", look);
+          resolve({ ...seen, verloren: gl.isContextLost(), fehler: gl.getError() });
+        }, 12_000);
+      }),
+  );
+  for (let i = 1; i <= 6; i++) {
+    await page.screenshot({ path: `test-results/web-autopilot-${i}.png` });
+    await page.waitForTimeout(1_500);
+  }
+  const drawn = await drawing;
+  check("Kampf wird gezeichnet", drawn.geprueft > 3 && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
   const frames = await page.evaluate(
     () =>
       new Promise(resolve => {
