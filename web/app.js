@@ -379,7 +379,10 @@
   sw?.startMessages();
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") return void backUp("background");
+    if (document.visibilityState === "hidden") {
+      noteRunning(); // gerade erst gestoppt? Sofort merken, nicht erst beim naechsten Takt
+      return void backUp("background");
+    }
     keepAwake();
     if (gameReady()) sw?.controller?.postMessage("aktualisieren");
   });
