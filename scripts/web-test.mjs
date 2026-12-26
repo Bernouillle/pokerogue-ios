@@ -61,6 +61,8 @@ const watchPhases = () => {
 await context.addInitScript(watchPhases);
 const page = await context.newPage();
 page.on("pageerror", error => console.log("Seitenfehler:", error.message));
+page.on("framenavigated", frame => frame === page.mainFrame() && console.log("       Seite geladen:", new URL(frame.url()).pathname));
+page.on("console", message => /\[AP\].*(haengt|Fehler|Keine Aenderung)/i.test(message.text()) && console.log("Autopilot:", message.text()));
 
 async function ready(label) {
   const start = Date.now();
@@ -109,7 +111,8 @@ try {
 
   // Autopilot spielt wirklich und legt dabei einen Spielstand an
   await page.evaluate(() => void window.__autopilot.start());
-  await page.waitForFunction(() => __pokerogue.game.scene.getScene("battle").currentBattle?.waveIndex >= 1, null, { timeout: 90_000 });
+  // Der Autopilot laedt die Seite selbst neu, wenn das Spiel haengt, und macht dann weiter: kurz ohne Spiel ist erlaubt
+  await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
   await page.waitForTimeout(3_000);
   // Wird wirklich etwas gezeichnet? Direkt nach dem Zeichnen Bildpunkte lesen, 12 Sekunden lang.
