@@ -117,12 +117,44 @@ jobs:
           key: site-${{ github.run_id }}-${{ github.run_attempt }}
 
   web:
+    name: Web-App testen (Chromium)
+    needs: game
+    if: needs.game.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: site
+          key: site-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      - name: Testen
+        run: |
+          npm install --no-save --no-package-lock --silent playwright@1
+          npx playwright install --with-deps chromium
+          node scripts/web-test.mjs chromium
+
+      - uses: actions/upload-pages-artifact@v4
+        if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
+        with:
+          path: site
+
+  webkit:
     name: Web-App testen (WebKit)
     needs: game
     if: needs.game.outputs.build == 'true'
     runs-on: macos-26
     timeout-minutes: 30
+    outputs:
+      started: ${{ steps.started.outputs.started }}
     steps:
+      - id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v5
 
       - uses: actions/cache/restore@v4
@@ -146,15 +178,15 @@ jobs:
             echo "IMG $(basename "$f") $(base64 -i /tmp/x.jpg | tr -d '\n')"
           done
 
-      - uses: actions/upload-pages-artifact@v4
-        if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
-        with:
-          path: site
-
   pages:
     name: Web-App veroeffentlichen
-    needs: [game, web]
-    if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
+    needs: [game, web, webkit]
+    # Ein fehlgeschlagener WebKit-Test verhindert die Veroeffentlichung. Hat GitHub gar keinen Mac frei
+    # (Abbruch nach 15 Minuten, "started" bleibt leer), genuegt der Chromium-Test.
+    if: >-
+      !cancelled() && needs.web.result == 'success' &&
+      (needs.webkit.result == 'success' || needs.webkit.outputs.started != 'true') &&
+      needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
