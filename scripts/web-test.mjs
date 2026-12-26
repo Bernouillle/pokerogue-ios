@@ -133,6 +133,13 @@ try {
   // Der Autopilot laedt die Seite selbst neu, wenn das Spiel haengt, und macht dann weiter: kurz ohne Spiel ist erlaubt
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
+  // iOS beendet die Seite mitten im Spiel: danach macht der Autopilot von selbst weiter
+  await page.waitForTimeout(3_000);
+  await page.goto(`${root}spiel.html`);
+  await ready("nach Abbruch durch iOS");
+  await page.waitForFunction(() => window.__autopilot?.running, null, { timeout: 15_000 }).catch(() => {});
+  check("Autopilot macht nach dem Neuladen weiter", await page.evaluate(() => !!window.__autopilot?.running));
+  await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   // Chromium laeuft auf GitHub ohne Grafikkarte: dort haelt der Autopilot das Spiel sonst fuer haengend und laedt neu
   const softwareGraphics = engine === "chromium";
   if (softwareGraphics) await page.evaluate(() => window.__autopilot.stop());
@@ -203,6 +210,7 @@ try {
   await page.click("dialog button:not(.cancel)");
   await page.waitForFunction(key => window.pokerogueDesktop?.hadSave && localStorage.getItem(key), save.key, { timeout: 60_000 });
   await ready("mit Zwischenspeicher");
+  check("Von Hand gestoppt bleibt gestoppt", !(await page.evaluate(() => window.__autopilot.running)));
   check("Sicherung wiederhergestellt", (await page.evaluate(key => localStorage.getItem(key)?.length, save.key)) > 0);
 
   // Update: neue Spielseite, neue Kennung

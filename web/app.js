@@ -148,6 +148,36 @@
     return candidates.filter(versionOf).reduce((best, c) => (!best || newer(versionOf(c), versionOf(best)) ? c : best), null);
   }
 
+  // Laedt iOS die Seite neu (Speicher knapp, App im Hintergrund beendet), weiss der Autopilot nichts mehr
+  // davon. Deshalb wird hier laufend festgehalten, ob er spielt, und er danach wieder gestartet.
+  const RESUME_WITHIN_MS = 12 * 3_600_000;
+  const RESTART_WINDOW_MS = 15 * 60_000;
+  const MAX_RESTARTS = 6; // so viele im Zeitfenster, danach nicht mehr von selbst
+  let runningNoted = null;
+  let lastNoted = 0;
+  async function noteRunning() {
+    const running = !!window.__autopilot?.running;
+    if (!window.__autopilot || (!running && !runningNoted)) return;
+    if (running !== runningNoted || Date.now() - lastNoted > 10_000) {
+      runningNoted = running;
+      lastNoted = Date.now();
+      await save("autopilot-laeuft", { running, at: lastNoted }).catch(() => {});
+    }
+  }
+
+  /** Vor dem Laden des Autopiloten: lief er beim letzten Mal noch, macht er ueber seinen eigenen Weg weiter. */
+  async function resumeAutopilot() {
+    const last = await load("autopilot-laeuft").catch(() => null);
+    if (!last?.running || Date.now() - last.at > RESUME_WITHIN_MS || !Object.keys(localStorage).some(isSave)) return;
+    const key = "pokerogueAutopilotResume";
+    if (sessionStorage.getItem(key)) return; // er hat selbst neu geladen
+    const recent = ((await load("neustarts").catch(() => null)) ?? []).filter(t => Date.now() - t < RESTART_WINDOW_MS);
+    await save("neustarts", [...recent, Date.now()]).catch(() => {});
+    console.warn(`Seite wurde beendet, waehrend der Autopilot lief (${recent.length + 1}. Mal in 15 Minuten)`);
+    if (recent.length >= MAX_RESTARTS) return;
+    sessionStorage.setItem(key, "[]");
+  }
+
   let wakeLock = null;
   /** Bildschirm anlassen, solange der Autopilot spielt. */
   async function keepAwake() {
@@ -237,11 +267,13 @@
     setInterval(() => backUp("auto"), BACKUP_MS);
     setInterval(keepAwake, 15_000);
     setInterval(keepReport, 5_000);
+    setInterval(noteRunning, 1_000);
 
     while (!gameReady()) await new Promise(r => setTimeout(r, 100));
     stopLoading();
     sw?.controller?.postMessage("kampfdaten");
     const code = await newestAutopilot();
+    await resumeAutopilot();
     if (code) document.head.append(el("script", { textContent: code }));
     if (!hadSave) {
       const [newest] = (await load("sicherungen").catch(() => null)) ?? [];
