@@ -136,6 +136,7 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --silent playwright@1
           npx playwright install webkit
+          node scripts/web-diagnose.mjs webkit || true
           node scripts/web-test.mjs webkit
 
       - name: Bilder ins Protokoll (JPEG als Base64)
