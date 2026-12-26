@@ -116,6 +116,11 @@ jobs:
           path: site
           key: site-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.check.outputs.build == 'true' && steps.check.outputs.publish == 'true' && steps.check.outputs.public == 'true'
+        with:
+          path: site
+
   web:
     name: Web-App testen (Chromium)
     needs: game
@@ -137,11 +142,6 @@ jobs:
           npm install --no-save --no-package-lock --silent playwright@1
           npx playwright install --with-deps chromium
           node scripts/web-test.mjs chromium
-
-      - uses: actions/upload-pages-artifact@v4
-        if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
-        with:
-          path: site
 
   webkit:
     name: Web-App testen (WebKit)
@@ -181,11 +181,11 @@ jobs:
   pages:
     name: Web-App veroeffentlichen
     needs: [game, web, webkit]
-    # Ein fehlgeschlagener WebKit-Test verhindert die Veroeffentlichung. Hat GitHub gar keinen Mac frei
-    # (Abbruch nach 15 Minuten, "started" bleibt leer), genuegt der Chromium-Test.
+    # Massgeblich ist der WebKit-Test (Safari). Hat GitHub gar keinen Mac frei (Abbruch nach 15 Minuten,
+    # "started" bleibt leer), entscheidet stattdessen der Chromium-Test.
     if: >-
-      !cancelled() && needs.web.result == 'success' &&
-      (needs.webkit.result == 'success' || needs.webkit.outputs.started != 'true') &&
+      !cancelled() && needs.game.result == 'success' &&
+      (needs.webkit.result == 'success' || (needs.webkit.outputs.started != 'true' && needs.web.result == 'success')) &&
       needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45

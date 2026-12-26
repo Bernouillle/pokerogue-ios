@@ -81,6 +81,18 @@ async function loadProfile(target, label) {
   console.log(`         laengste Pausen: ${JSON.stringify(gaps.slice(0, 6))}`);
   console.log(`         zuletzt: ${JSON.stringify(files.slice(-6))}`);
 }
+async function measureFrames() {
+  const frames = await page.evaluate(
+    () =>
+      new Promise(resolve => {
+        const times = [];
+        const tick = now => (times.push(now), times.length < 240 ? requestAnimationFrame(tick) : resolve(times));
+        requestAnimationFrame(tick);
+      }),
+  );
+  const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+  console.log(`       Bildabstand im Kampf: Median ${gaps[120].toFixed(1)} ms, 95 % unter ${gaps[227].toFixed(1)} ms, laengster ${gaps.at(-1).toFixed(0)} ms`);
+}
 const pageId = () => page.evaluate(() => window.__pokerogueWeb.id);
 
 try {
@@ -114,6 +126,9 @@ try {
   // Der Autopilot laedt die Seite selbst neu, wenn das Spiel haengt, und macht dann weiter: kurz ohne Spiel ist erlaubt
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
+  // Chromium laeuft auf GitHub ohne Grafikkarte: dort haelt der Autopilot das Spiel sonst fuer haengend und laedt neu
+  const softwareGraphics = engine === "chromium";
+  if (softwareGraphics) await page.evaluate(() => window.__autopilot.stop());
   await page.waitForTimeout(3_000);
   // Wird wirklich etwas gezeichnet? Direkt nach dem Zeichnen Bildpunkte lesen, 12 Sekunden lang.
   const drawing = page.evaluate(
@@ -142,22 +157,13 @@ try {
         }, 12_000);
       }),
   );
-  for (let i = 1; i <= 6; i++) {
+  for (let i = 1; i <= (softwareGraphics ? 1 : 6); i++) {
     await page.screenshot({ path: `test-results/web-autopilot-${i}.png` });
     await page.waitForTimeout(1_500);
   }
   const drawn = await drawing;
   check("Kampf wird gezeichnet", drawn.geprueft > 3 && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
-  const frames = await page.evaluate(
-    () =>
-      new Promise(resolve => {
-        const times = [];
-        const tick = now => (times.push(now), times.length < 240 ? requestAnimationFrame(tick) : resolve(times));
-        requestAnimationFrame(tick);
-      }),
-  );
-  const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
-  console.log(`       Bildabstand im Kampf: Median ${gaps[120].toFixed(1)} ms, 95 % unter ${gaps[227].toFixed(1)} ms, laengster ${gaps.at(-1).toFixed(0)} ms`);
+  if (!softwareGraphics) await measureFrames();
   await page.evaluate(() => window.__autopilot.stop());
 
   // Sicherung: beim Verlassen der Seite, danach Spielstand weg -> Wiederherstellung wird angeboten
