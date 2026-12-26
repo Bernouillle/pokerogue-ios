@@ -298,13 +298,21 @@
       retry.hidden = true;
     };
     const watch = setInterval(() => {
-      const loader = globalThis.__pokerogue?.game?.scene?.getScene?.("loading")?.load;
-      if (loader?.isLoading?.()) bar(50 + loader.progress * 50, "Spiel wird vorbereitet …");
+      const scene = globalThis.__pokerogue?.game?.scene?.getScene?.("loading");
+      const loader = scene?.load;
+      if (loader?.isLoading?.()) {
+        // Phaser stellt nur einmal je Bild neue Anfragen, ab Werk hoechstens 32 zugleich. Hier kommt fast
+        // alles aus dem Zwischenspeicher, also duerfen es mehr sein. Der verdeckte Ladebildschirm des
+        // Spiels (mit Video) wird nicht gezeichnet.
+        if (sw?.controller) loader.maxParallelDownloads = 256;
+        scene.sys.setVisible(false);
+        bar(50 + loader.progress * 50, "Spiel wird vorbereitet …");
+      }
       if (Date.now() - changed > 20_000) {
         text.textContent = navigator.onLine ? "Das dauert länger als sonst." : "Keine Internetverbindung.";
         retry.hidden = false;
       }
-    }, 100);
+    }, 20);
     stopLoading = () => {
       clearInterval(watch);
       screen.remove();

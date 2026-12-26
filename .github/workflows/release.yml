@@ -33,6 +33,7 @@ jobs:
     outputs:
       build: ${{ steps.check.outputs.build }}
       app: ${{ steps.check.outputs.app }}
+      ios: ${{ steps.check.outputs.ios }}
       commit: ${{ steps.check.outputs.commit }}
       publish: ${{ steps.check.outputs.publish }}
       public: ${{ steps.check.outputs.public }}
@@ -56,7 +57,10 @@ jobs:
           repo=$(gh api "repos/$GITHUB_REPOSITORY")
           publish=false; [ "$GITHUB_REF_NAME" = "$(jq -r .default_branch <<< "$repo")" ] && publish=true
           public=$(jq -r '.private | not' <<< "$repo")
-          [ "$commit" = "$(jq -r .commit game-version.json)" ] || build=true
+          # Die native App wird nur gebaut und getestet, wenn sich an ihr oder am Spiel etwas geaendert hat
+          ios=$app
+          [ "$commit" = "$(jq -r .commit game-version.json)" ] || { build=true; ios=true; }
+          echo "ios=$ios" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
@@ -175,7 +179,7 @@ jobs:
   ios:
     name: App bauen, testen, veroeffentlichen
     needs: game
-    if: needs.game.outputs.build == 'true'
+    if: needs.game.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     env:

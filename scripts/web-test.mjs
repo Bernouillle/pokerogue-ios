@@ -37,6 +37,23 @@ const browser =
   engine === "webkit" ? await webkit.launch() : await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const { defaultBrowserType, ...phone } = devices["iPhone 15 landscape"];
 const context = await browser.newContext({ ...phone, locale: "de-DE" });
+/** Zeitpunkte des Spielstarts mitschreiben: Seite bereit, Spielcode gestartet, Dateien geladen, Titel. */
+const watchPhases = () => {
+  const phases = (window.__phases = {});
+  const mark = name => (phases[name] ??= Math.round(performance.now()));
+  window.__pokerogueWeb?.ready?.then(() => mark("vorbereitet"));
+  const timer = setInterval(() => {
+    window.__pokerogueWeb?.ready?.then(() => mark("vorbereitet"));
+    const scenes = globalThis.__pokerogue?.game?.scene;
+    if (!scenes) return;
+    mark("spielcode");
+    const loader = scenes.getScene("loading")?.load;
+    if (loader?.totalToLoad > 0) mark("laden");
+    if (scenes.isActive("battle")) mark("geladen");
+    if (scenes.getScene("battle")?.ui) mark("titel"), clearInterval(timer);
+  }, 10);
+};
+await context.addInitScript(watchPhases);
 const page = await context.newPage();
 page.on("pageerror", error => console.log("Seitenfehler:", error.message));
 
@@ -44,7 +61,7 @@ async function ready(label) {
   const start = Date.now();
   requests = 0;
   await page.waitForFunction(() => window.__autopilot?.version && !document.querySelector("#app-loading"), null, { timeout: 120_000 });
-  console.log(`       ${label}: ${((Date.now() - start) / 1000).toFixed(1)} s, ${requests} Abrufe`);
+  console.log(`       ${label}: ${((Date.now() - start) / 1000).toFixed(1)} s, ${requests} Abrufe`, JSON.stringify(await page.evaluate(() => window.__phases)));
 }
 const pageId = () => page.evaluate(() => window.__pokerogueWeb.id);
 
@@ -120,6 +137,24 @@ try {
   await page.waitForFunction(() => window.__pokerogueWeb?.id === "testupdate01", null, { timeout: 60_000 });
   await ready("Start mit Update");
   check("Update beim Oeffnen uebernommen", (await pageId()) === "testupdate01");
+
+  // Zum Vergleich: dieselbe Spielversion ohne unsere Web-App (wie pokerogue.net), zweimal
+  const plain = await browser.newContext({ ...phone, locale: "de-DE", serviceWorkers: "block" });
+  await plain.addInitScript(watchPhases);
+  const original = await plain.newPage();
+  replaced.set(
+    "index.html",
+    html
+      .replace(/<script src="\.\/app\/[^>]*><\/script>/g, "")
+      .replace('window.__pokerogueWeb.ready.then(() => fetch("./asset-manifest.json"))', 'fetch("./asset-manifest.json")'),
+  );
+  for (const label of ["Original, erster Start", "Original, zweiter Start"]) {
+    requests = 0;
+    await original.goto(root, { waitUntil: "commit" });
+    await original.waitForFunction(() => window.__phases?.titel, null, { timeout: 120_000 });
+    console.log(`       ${label}: ${requests} Abrufe`, JSON.stringify(await original.evaluate(() => window.__phases)));
+  }
+  await plain.close();
 
   // Ohne Internet: Server weg
   server.closeAllConnections();
