@@ -49,6 +49,11 @@ const watchPhases = () => {
     mark("spielcode");
     const loader = scenes.getScene("loading")?.load;
     if (loader?.totalToLoad > 0) mark("laden");
+    if (loader && !window.__files) {
+      window.__files = [];
+      loader.on("load", file => window.__files.push([Math.round(performance.now()), file.type, file.key]));
+      loader.on("complete", () => mark("dateien"));
+    }
     if (scenes.isActive("battle")) mark("geladen");
     if (scenes.getScene("battle")?.ui) mark("titel"), clearInterval(timer);
   }, 10);
@@ -62,6 +67,17 @@ async function ready(label) {
   requests = 0;
   await page.waitForFunction(() => window.__autopilot?.version && !document.querySelector("#app-loading"), null, { timeout: 120_000 });
   console.log(`       ${label}: ${((Date.now() - start) / 1000).toFixed(1)} s, ${requests} Abrufe`, JSON.stringify(await page.evaluate(() => window.__phases)));
+  await loadProfile(page, label);
+}
+/** Wo beim Laden die Zeit bleibt: Verlauf, laengste Pausen, letzte Dateien. */
+async function loadProfile(target, label) {
+  const files = await target.evaluate(() => window.__files ?? []);
+  if (!files.length) return;
+  const at = part => files[Math.min(files.length - 1, Math.floor(files.length * part))][0];
+  const gaps = files.slice(1).map((f, i) => [f[0] - files[i][0], files[i][2], f[1], f[2]]).sort((a, b) => b[0] - a[0]);
+  console.log(`       ${label}: ${files.length} Dateien, fertig nach 10/50/90/100 %: ${[0.1, 0.5, 0.9, 1].map(at).join(" / ")} ms`);
+  console.log(`         laengste Pausen: ${JSON.stringify(gaps.slice(0, 6))}`);
+  console.log(`         zuletzt: ${JSON.stringify(files.slice(-6))}`);
 }
 const pageId = () => page.evaluate(() => window.__pokerogueWeb.id);
 
@@ -153,6 +169,7 @@ try {
     await original.goto(root, { waitUntil: "commit" });
     await original.waitForFunction(() => window.__phases?.titel, null, { timeout: 120_000 });
     console.log(`       ${label}: ${requests} Abrufe`, JSON.stringify(await original.evaluate(() => window.__phases)));
+    await loadProfile(original, label);
   }
   await plain.close();
 
