@@ -22,6 +22,7 @@ const server = createServer((request, response) => {
   const name = path.slice(PREFIX.length) || "index.html";
   const file = join(site, name);
   requests++;
+  if (name === "haenger.png") return; // wird nie beantwortet
   if (!path.startsWith(PREFIX) || name.includes("..") || !(existsSync(file) && statSync(file).isFile())) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream", "Cache-Control": "max-age=600" });
   response.end(replaced.get(name) ?? readFileSync(file));
@@ -171,6 +172,21 @@ try {
   check("Kampf wird gezeichnet", drawn.geprueft >= (softwareGraphics ? 2 : 4) && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
   if (!softwareGraphics) await measureFrames();
   await page.evaluate(() => window.__autopilot.stop());
+
+  // Eine Datei kommt nie an: Das Spiel muss trotzdem weiterlaufen (web/waechter.js)
+  const seconds = await page.evaluate(
+    () =>
+      new Promise(resolve => {
+        const start = performance.now();
+        const loader = __pokerogue.game.scene.getScene("battle").load;
+        loader.once("complete", () => resolve(Math.round((performance.now() - start) / 1000)));
+        setTimeout(resolve, 60_000, null);
+        loader.image("haenger", "haenger.png");
+        loader.start();
+      }),
+  );
+  check("Fehlende Datei haelt das Spiel nicht auf", seconds !== null, `${seconds} s`);
+  check("Fehlerbericht nennt sie", (await page.evaluate(() => window.__bericht())).includes("haenger.png"));
 
   // Sicherung: beim Verlassen der Seite, danach Spielstand weg -> Wiederherstellung wird angeboten
   const save = await page.evaluate(async () => {

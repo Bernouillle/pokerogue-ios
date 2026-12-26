@@ -80,7 +80,11 @@
     const raw = snapshot("export");
     if (!raw) return tell("Noch kein Spielstand", "Spiele zuerst einen Kampf, dann gibt es etwas zu sichern.");
     const name = `pokerogue-spielstand-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    const file = new File([raw], name, { type: "application/json" });
+    await share(new File([raw], name, { type: "application/json" }));
+  }
+
+  /** Teilen-Menue des iPhones oeffnen, sonst herunterladen. */
+  async function share(file) {
     if (navigator.canShare?.({ files: [file] })) {
       try {
         return await navigator.share({ files: [file] });
@@ -90,10 +94,18 @@
     }
     const link = document.createElement("a");
     link.href = URL.createObjectURL(file);
-    link.download = name;
+    link.download = file.name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
+
+  /** Zustand des Spiels und der letzte vor dem vorigen Neuladen, zum Verschicken bei einem Haenger. */
+  async function shareReport() {
+    const text = `${window.__bericht()}\n===== Vorheriger Start =====\n${(await previousReport) ?? "keiner"}`;
+    await share(new File([text], `pokerogue-bericht-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`, { type: "text/plain" }));
+  }
+  const previousReport = load("bericht").catch(() => null);
+  const keepReport = () => previousReport.then(() => save("bericht", window.__bericht())).catch(() => {});
 
   function importSave() {
     const input = document.createElement("input");
@@ -194,6 +206,7 @@
       ["Spielstand aus Datei laden", importSave],
       ["Automatische Sicherung laden", restoreNewest],
       ["Neu laden", () => location.reload()],
+      ["Fehlerbericht teilen", shareReport],
       ["Version", showVersion],
     ].filter(Boolean);
     const choice = await choose("PokeRogue", items.map(i => i[0]), { cancel: "Schließen" });
@@ -223,6 +236,7 @@
     navigator.storage?.persist?.().catch(() => {});
     setInterval(() => backUp("auto"), BACKUP_MS);
     setInterval(keepAwake, 15_000);
+    setInterval(keepReport, 5_000);
 
     while (!gameReady()) await new Promise(r => setTimeout(r, 100));
     stopLoading();

@@ -13,6 +13,8 @@ Sie läuft im Vollbild, ist bei jedem Öffnen aktuell und enthält den Autopilot
 sie ein Paket von rund 7 MB, danach im Hintergrund rund 23 MB Kampfdaten. Was schon einmal geladen wurde, geht auch ohne Internet.
 Spielstände liegen auf dem iPhone und lassen sich mit der Desktop-App austauschen (*••• > Spielstand …*).
 
+Bleibt das Spiel hängen: *••• > Fehlerbericht teilen*, danach *••• > Neu laden*. Der Lauf geht mit „Weiter“ am Anfang der Welle weiter.
+
 Einmalig nötig, damit GitHub die Seite ausliefert: Repo öffentlich stellen, dann *Settings > Pages > Source: GitHub Actions*.
 
 ## Native App installieren (Windows-PC, kostenlose Apple-ID)
