@@ -85,7 +85,7 @@ const PACKS = {
     /^([^/]+$|app\/|assets\/|fonts\/|locales\/(en|de)\/|audio\/(se|ui)\/|images\/[^/]+$|images\/(cg|egg|inputs)\/|images\/ui\/(?!.*text_images\/(?!en\/|de\/)))/,
   // was in Kaempfen staendig nachgeladen wird
   kampf:
-    /^(battle-anims\/|images\/(battle_anims|effects|trainer|arenas|items|pokeball|character|mystery-encounters)\/|audio\/cry\/)/,
+    /^(battle-anims\/|images\/(battle_anims|effects|trainer|arenas|items|pokeball|character|mystery-encounters)\/|audio\/cry\/|audio\/bgm\/bw\/heal)/,
 };
 const packs = {};
 mkdirSync(join(out, "packs"));

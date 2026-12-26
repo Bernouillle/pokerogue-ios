@@ -3,7 +3,8 @@
 // jedes davon ausbleiben (Funkloch, Anruf, App-Wechsel); dann ginge es nie weiter. Deshalb hier:
 //   - Datei bewegt sich 6 s nicht: neu anfordern, nach drei Versuchen ohne sie weiterspielen
 //   - Ton steht: wieder anwerfen
-//   - Heilung dauert laenger als 15 s: beenden
+//   - Heilmusik endet nicht: Heilung beenden. Nach einem Neuladen ohne Beruehrung sperrt Safari den Ton,
+//     dann endet sie nie. Der Autopilot laedt nach rund 10 s neu, also muss es vorher weitergehen.
 // Gezaehlt wird nur, solange die App sichtbar ist.
 (() => {
   "use strict";
@@ -11,7 +12,8 @@
   const ticks = seconds => (seconds * 1000) / TICK_MS;
   const FILE_STALLED = ticks(6);
   const AUDIO_STALLED = ticks(2);
-  const HEAL_STALLED = ticks(15);
+  const HEAL_STALLED = ticks(6);
+  const HEAL_SILENT = ticks(2); // ohne Ton
   const KEEP = 200;
 
   const lines = [];
@@ -97,6 +99,7 @@
   // --- Phasen ---------------------------------------------------------------------
   let phase = null;
   let phaseTicks = 0;
+  let healed = null;
   function watchPhase(scene) {
     const current = phaseOf(scene);
     if (current !== phase) {
@@ -105,8 +108,13 @@
       note(`${current?.phaseName} (Welle ${scene.currentBattle?.waveIndex ?? "-"}, Runde ${scene.currentBattle?.turn ?? "-"})`);
       return;
     }
-    if (++phaseTicks !== HEAL_STALLED || current?.phaseName !== "PartyHealPhase") return;
-    note("Heilmusik endet nicht, weiter ohne sie");
+    phaseTicks++;
+    if (current?.phaseName !== "PartyHealPhase" || current === healed) return;
+    const { sound } = game();
+    const silent = sound.locked || (sound.context && sound.context.state !== "running");
+    if (phaseTicks < (silent ? HEAL_SILENT : HEAL_STALLED)) return;
+    healed = current;
+    note(`Heilmusik endet nicht${silent ? " (Ton gesperrt)" : ""}, weiter ohne sie`);
     current.end();
     current.end = () => {}; // falls die Musik doch noch endet
   }

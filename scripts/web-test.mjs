@@ -82,6 +82,13 @@ async function loadProfile(target, label) {
   console.log(`         laengste Pausen: ${JSON.stringify(gaps.slice(0, 6))}`);
   console.log(`         zuletzt: ${JSON.stringify(files.slice(-6))}`);
 }
+async function pressUntil(wanted) {
+  const phase = () => page.evaluate(() => __pokerogue.game.scene.getScene("battle").phaseManager.getCurrentPhase()?.phaseName);
+  for (const end = Date.now() + 120_000; (await phase()) !== wanted; await page.waitForTimeout(300)) {
+    if (Date.now() > end) throw new Error(`${wanted} nicht erreicht, haengt bei ${await phase()}`);
+    await page.keyboard.press("Space", { delay: 60 });
+  }
+}
 async function measureFrames() {
   const frames = await page.evaluate(
     () =>
@@ -124,11 +131,7 @@ try {
 
   // Autopilot spielt wirklich und legt dabei einen Spielstand an
   // Einfuehrung selbst durchklicken: auf langsamen Rechnern dauert sie so lange, dass der Autopilot sie fuer haengend haelt
-  const phase = () => page.evaluate(() => __pokerogue.game.scene.getScene("battle").phaseManager.getCurrentPhase()?.phaseName);
-  for (const end = Date.now() + 120_000; (await phase()) !== "TitlePhase"; await page.waitForTimeout(300)) {
-    if (Date.now() > end) throw new Error(`Titelbild nicht erreicht, haengt bei ${await phase()}`);
-    await page.keyboard.press("Space", { delay: 60 });
-  }
+  await pressUntil("TitlePhase");
   await page.evaluate(() => void window.__autopilot.start());
   // Der Autopilot laedt die Seite selbst neu, wenn das Spiel haengt, und macht dann weiter: kurz ohne Spiel ist erlaubt
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
@@ -194,6 +197,31 @@ try {
   );
   check("Fehlende Datei haelt das Spiel nicht auf", seconds !== null, `${seconds} s`);
   check("Fehlerbericht nennt sie", (await page.evaluate(() => window.__bericht())).includes("haenger.png"));
+
+  // Gesperrter Ton (so nach jedem Neuladen ohne Beruehrung): Die Heilung nach Welle 10, 20, ... muss trotzdem
+  // enden, und zwar bevor der Autopilot nach rund 10 s neu laedt.
+  const healing = await page.evaluate(async () => {
+    const { sound, scene } = __pokerogue.game;
+    const { phaseManager } = scene.getScene("battle");
+    // Der Autopilot spielt bis zur naechsten Zugauswahl
+    const autopilot = window.__autopilot;
+    await autopilot.start();
+    for (let i = 0; i < 3000 && phaseManager.getCurrentPhase().phaseName !== "CommandPhase"; i++) await new Promise(r => setTimeout(r, 20));
+    autopilot.stop();
+    const resume = sound.context.resume;
+    sound.context.resume = () => Promise.resolve();
+    await sound.context.suspend();
+    phaseManager.unshiftNew("PartyHealPhase", true);
+    phaseManager.getCurrentPhase().end();
+    for (let i = 0; i < 300 && phaseManager.getCurrentPhase().phaseName !== "PartyHealPhase"; i++) await new Promise(r => setTimeout(r, 50));
+    const heal = phaseManager.getCurrentPhase();
+    const start = performance.now();
+    while (phaseManager.getCurrentPhase() === heal && performance.now() - start < 30_000) await new Promise(r => setTimeout(r, 100));
+    sound.context.resume = resume;
+    await sound.context.resume();
+    return { phase: heal.phaseName, sekunden: Math.round((performance.now() - start) / 100) / 10 };
+  });
+  check("Heilung endet auch ohne Ton", healing.phase === "PartyHealPhase" && healing.sekunden < 8, JSON.stringify(healing));
 
   // Sicherung: beim Verlassen der Seite, danach Spielstand weg -> Wiederherstellung wird angeboten
   const save = await page.evaluate(async () => {
