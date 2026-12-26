@@ -60,6 +60,21 @@ const watchPhases = () => {
   }, 10);
 };
 await context.addInitScript(watchPhases);
+// Bildschirmsperre wie in Safari (WebKit, WakeLock.cpp): je Seitenaufruf erst nach einer Beruehrung erlaubt
+await context.addInitScript(() => {
+  let allowed = false;
+  let touchedAt = -Infinity; // nicht navigator.userActivation: page.evaluate gilt dort auch als Beruehrung
+  for (const type of ["touchend", "click"]) addEventListener(type, event => event.isTrusted && (touchedAt = performance.now()), true);
+  window.__screenLocks = 0;
+  const request = async () => {
+    allowed ||= performance.now() - touchedAt < 1_000;
+    if (!allowed) throw new DOMException("Permission was denied", "NotAllowedError");
+    window.__screenLocks++;
+    const lock = { released: false, release: async () => lock.released || ((lock.released = true), window.__screenLocks--) };
+    return lock;
+  };
+  Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+});
 const page = await context.newPage();
 page.on("pageerror", error => console.log("Seitenfehler:", error.message));
 page.on("framenavigated", frame => frame === page.mainFrame() && console.log("       Seite geladen:", new URL(frame.url()).pathname));
@@ -142,6 +157,14 @@ try {
   await ready("nach Abbruch durch iOS");
   await page.waitForFunction(() => window.__autopilot?.running, null, { timeout: 15_000 }).catch(() => {});
   check("Autopilot macht nach dem Neuladen weiter", await page.evaluate(() => !!window.__autopilot?.running));
+  const screen = () => page.evaluate(() => ({ an: window.__screenLocks, hinweis: !document.querySelector("#app-hint").hidden }));
+  await page.waitForSelector("#app-hint:not([hidden])", { timeout: 20_000 }).catch(() => {});
+  const untouched = await screen();
+  await page.screenshot({ path: "test-results/web-hinweis.png" });
+  await page.touchscreen.tap(300, 200);
+  await page.waitForTimeout(3_000);
+  const touched = await screen();
+  check("Bildschirm bleibt nach einer Beruehrung an", untouched.hinweis && touched.an === 1 && !touched.hinweis, JSON.stringify({ untouched, touched }));
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   // Chromium laeuft auf GitHub ohne Grafikkarte: dort haelt der Autopilot das Spiel sonst fuer haengend und laedt neu
   const softwareGraphics = engine === "chromium";
@@ -221,6 +244,8 @@ try {
     await sound.context.resume();
     return { phase: heal.phaseName, sekunden: Math.round((performance.now() - start) / 100) / 10 };
   });
+  await page.waitForTimeout(3_000);
+  check("Ohne Autopilot darf der Bildschirm ausgehen", (await screen()).an === 0);
   check("Heilung endet auch ohne Ton", healing.phase === "PartyHealPhase" && healing.sekunden < 8, JSON.stringify(healing));
 
   // Sicherung: beim Verlassen der Seite, danach Spielstand weg -> Wiederherstellung wird angeboten

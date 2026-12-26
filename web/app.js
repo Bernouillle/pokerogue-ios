@@ -178,16 +178,35 @@
     sessionStorage.setItem(key, "[]");
   }
 
+  // Bildschirm anlassen, solange der Autopilot spielt. Safari erlaubt das je Seitenaufruf erst nach einer
+  // Beruehrung; deshalb wird die Erlaubnis bei der ersten geholt, egal wofuer sie war. Danach geht es immer.
   let wakeLock = null;
-  /** Bildschirm anlassen, solange der Autopilot spielt. */
+  let allowed = false;
+  async function lockScreen() {
+    const lock = await navigator.wakeLock.request("screen").catch(err => void (allowed && console.warn(`Bildschirm bleibt nicht an: ${err.message}`)));
+    if (!lock) return;
+    allowed = true;
+    if (wakeLock && !wakeLock.released) return void lock.release();
+    wakeLock = lock;
+  }
   async function keepAwake() {
+    if (!navigator.wakeLock) return;
     const running = !!window.__autopilot?.running;
-    if (running && document.visibilityState === "visible" && (!wakeLock || wakeLock.released)) {
-      wakeLock = await navigator.wakeLock?.request("screen").catch(() => null);
-    } else if (!running && wakeLock) {
+    if (running && document.visibilityState === "visible" && (!wakeLock || wakeLock.released)) await lockScreen();
+    else if (!running && wakeLock) {
       wakeLock.release();
       wakeLock = null;
     }
+    hint.hidden = !running || allowed;
+  }
+  for (const type of ["touchend", "click", "keydown"]) {
+    addEventListener(
+      type,
+      () => {
+        if (navigator.wakeLock && !allowed) lockScreen().then(keepAwake);
+      },
+      { capture: true, passive: true },
+    );
   }
 
   // --- Oberflaeche ----------------------------------------------------------
@@ -196,6 +215,9 @@
     node.append(...children);
     return node;
   };
+
+  // Nach einem Neuladen spielt der Autopilot ohne Beruehrung weiter: ohne Ton, und der Bildschirm ginge aus.
+  const hint = el("div", { id: "app-hint", hidden: true, textContent: "Einmal tippen, damit der Bildschirm anbleibt und der Ton läuft" });
 
   /** Dialog mit Knoepfen; liefert den Index des gewaehlten Knopfs oder null. */
   function choose(title, options, { text = "", cancel = "Abbrechen" } = {}) {
@@ -261,11 +283,11 @@
     const button = el("button", { type: "button", id: "app-menu", ariaLabel: "App-Menü", textContent: "•••" });
     button.onclick = () => openMenu().catch(err => tell("Das hat nicht geklappt", String(err.message ?? err)));
     shield(button);
-    document.body.append(button);
+    document.body.append(button, hint);
 
     navigator.storage?.persist?.().catch(() => {});
     setInterval(() => backUp("auto"), BACKUP_MS);
-    setInterval(keepAwake, 15_000);
+    setInterval(keepAwake, 2_000);
     setInterval(keepReport, 5_000);
     setInterval(noteRunning, 1_000);
 

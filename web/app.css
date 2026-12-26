@@ -119,3 +119,21 @@
   color: inherit;
   font: inherit;
 }
+#app-hint {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 99999;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font: 14px/1.3 -apple-system, system-ui, sans-serif;
+  pointer-events: none;
+}
+#app-hint[hidden] {
+  display: none;
+}
