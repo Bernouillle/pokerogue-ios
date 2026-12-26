@@ -78,6 +78,7 @@ final class LauncherViewController: UIViewController {
             stack.bottomAnchor.constraint(lessThanOrEqualTo: area.bottomAnchor, constant: -24),
             stack.centerXAnchor.constraint(equalTo: area.centerXAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -48),
             fill,
             center,
         ])
