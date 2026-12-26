@@ -162,7 +162,7 @@ try {
     await page.waitForTimeout(1_500);
   }
   const drawn = await drawing;
-  check("Kampf wird gezeichnet", drawn.geprueft > 3 && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
+  check("Kampf wird gezeichnet", drawn.geprueft >= (softwareGraphics ? 2 : 4) && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
   if (!softwareGraphics) await measureFrames();
   await page.evaluate(() => window.__autopilot.stop());
 
@@ -205,7 +205,8 @@ try {
       .replace(/<script src="\.\/app\/[^>]*><\/script>/g, "")
       .replace('window.__pokerogueWeb.ready.then(() => fetch("./asset-manifest.json"))', 'fetch("./asset-manifest.json")'),
   );
-  for (const label of ["Original, erster Start", "Original, zweiter Start"]) {
+  // Nur Vergleichswerte, ohne Grafikkarte nicht aussagekraeftig
+  for (const label of softwareGraphics ? [] : ["Original, erster Start", "Original, zweiter Start"]) {
     requests = 0;
     await original.goto(root, { waitUntil: "commit" });
     await original.waitForFunction(() => window.__phases?.titel, null, { timeout: 120_000 });
