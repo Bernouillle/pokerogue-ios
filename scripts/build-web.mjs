@@ -19,7 +19,7 @@ const hash = data => createHash("sha256").update(data).digest("hex").slice(0, 12
 rmSync(out, { recursive: true, force: true });
 cpSync(dist, out, { recursive: true, filter: src => !SKIP.test(relative(dist, src).split(sep).join("/")) });
 mkdirSync(join(out, "app"));
-for (const file of ["app.js", "app.css"]) copyFileSync(join("web", file), join(out, "app", file));
+for (const file of ["app.js", "app.css", "text-upload.js"]) copyFileSync(join("web", file), join(out, "app", file));
 copyFileSync("App/Resources/bridge.js", join(out, "app", "bridge.js"));
 copyFileSync("App/Resources/autopilot.js", join(out, "app", "autopilot.js"));
 writeFileSync(
@@ -56,6 +56,7 @@ swap(
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 	<link rel="stylesheet" href="./app/app.css" />
 	<script>window.__pokerogueWeb = { id: "@ID@", game: ${JSON.stringify(game)} };</script>
+	<script src="./app/text-upload.js"></script>
 	<script src="./app/app.js"></script>
 	<script src="./app/bridge.js"></script>`,
 );
