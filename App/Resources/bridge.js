@@ -1,8 +1,10 @@
 // Dieselbe Schnittstelle window.pokerogueDesktop wie in der Desktop-App, damit der Autopilot
-// unveraendert laeuft. Dateien liegen in der Dateien-App unter "Auf meinem iPhone > PokeRogue > Autopilot".
+// unveraendert laeuft. In der App liegen die Dateien unter "Auf meinem iPhone > PokeRogue > Autopilot",
+// in der Web-App in der Browser-Datenbank (web/app.js setzt dafuer window.__bridgeSend).
 (() => {
   "use strict";
-  const send = (op, args = {}) => window.webkit.messageHandlers.bridge.postMessage({ op, ...args });
+  const native = message => window.webkit.messageHandlers.bridge.postMessage(message);
+  const send = (op, args = {}) => (window.__bridgeSend ?? native)({ op, ...args });
   const loadFile = name => send("load", { name: String(name) });
   const saveFile = (name, raw) => send("save", { name: String(name), raw: String(raw) });
 
@@ -54,12 +56,14 @@
     }),
   });
 
-  // Die Anzeige des Autopiloten sitzt oben links; unter die Kamera-Aussparung schieben.
+  // Die Anzeige des Autopiloten sitzt oben links: neben die Kamera-Aussparung schieben und
+  // so schmal machen, dass Spiel und App-Knopf auf dem Handy frei bleiben.
   document.addEventListener("DOMContentLoaded", () => {
     const style = document.createElement("style");
     style.textContent =
       "#pokerogue-autopilot-overlay{top:calc(6px + env(safe-area-inset-top)) !important;" +
-      "left:calc(6px + env(safe-area-inset-left)) !important}";
+      "left:calc(6px + env(safe-area-inset-left)) !important;" +
+      "max-width:max(150px, calc(50vw - 60px - env(safe-area-inset-left))) !important;font-size:10px !important}";
     document.head.append(style);
   });
 })();

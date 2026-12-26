@@ -1,0 +1,136 @@
+// Testet die gebaute Web-App (site/) in einem echten Browser mit iPhone-Einstellungen:
+// erster Start, Schnittstelle, Menue, Sicherung, Update beim Oeffnen, Start ohne Internet.
+//   node scripts/web-test.mjs [webkit|chromium] [site]
+// Bilder und Messwerte landen in test-results/.
+
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+const { webkit, chromium, devices } = createRequire(import.meta.url)("playwright");
+const [engine = "webkit", site = "site"] = process.argv.slice(2);
+const PREFIX = "/pokerogue-ios/";
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", png: "image/png", ttf: "font/ttf" };
+mkdirSync("test-results", { recursive: true });
+
+const replaced = new Map(); // Dateien des Test-Updates
+let requests = 0;
+const server = createServer((request, response) => {
+  const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
+  const name = path.slice(PREFIX.length) || "index.html";
+  const file = join(site, name);
+  requests++;
+  if (!path.startsWith(PREFIX) || name.includes("..") || !(existsSync(file) && statSync(file).isFile())) return response.writeHead(404).end();
+  response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream", "Cache-Control": "max-age=600" });
+  response.end(replaced.get(name) ?? readFileSync(file));
+});
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const root = `http://localhost:${server.address().port}${PREFIX}`;
+
+const check = (name, ok, detail = "") => {
+  console.log(`${ok ? "ok    " : "FEHLER"} ${name} ${detail}`);
+  if (!ok) process.exitCode = 1;
+};
+const browser =
+  engine === "webkit" ? await webkit.launch() : await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const { defaultBrowserType, ...phone } = devices["iPhone 15 landscape"];
+const context = await browser.newContext({ ...phone, locale: "de-DE" });
+const page = await context.newPage();
+page.on("pageerror", error => console.log("Seitenfehler:", error.message));
+
+async function ready(label) {
+  const start = Date.now();
+  requests = 0;
+  await page.waitForFunction(() => window.__autopilot?.version && !document.querySelector("#app-loading"), null, { timeout: 120_000 });
+  console.log(`       ${label}: ${((Date.now() - start) / 1000).toFixed(1)} s, ${requests} Abrufe`);
+}
+const pageId = () => page.evaluate(() => window.__pokerogueWeb.id);
+
+try {
+  await page.goto(root);
+  await page.screenshot({ path: "test-results/web-installieren.png" });
+  await page.click("a.play", { noWaitAfter: true });
+  await page.waitForSelector("#app-loading progress");
+  await page.screenshot({ path: "test-results/web-laden.png" });
+  await ready("erster Start");
+  await page.waitForTimeout(2_000);
+  await page.screenshot({ path: "test-results/web-spiel.png" });
+  const firstId = await pageId();
+  check("Service Worker aktiv", await page.evaluate(() => !!navigator.serviceWorker.controller));
+  check("WebGL-Spiel laeuft", await page.evaluate(() => __pokerogue.game.renderer.type === 2 && __pokerogue.game.scene.isActive("battle")));
+  check(
+    "Lerndaten speichern und laden",
+    await page.evaluate(async () => {
+      const { saveFile, loadFile } = pokerogueDesktop.autopilot;
+      const refused = await loadFile("anderes.json").then(() => false, () => true);
+      return refused && (await saveFile("netz-puffer.json", '{"a":1}')) && (await loadFile("netz-puffer.json")) === '{"a":1}';
+    }),
+  );
+  await page.click("#app-menu");
+  await page.waitForSelector("dialog[open]");
+  await page.screenshot({ path: "test-results/web-menue.png" });
+  check("Menue zeigt den Autopiloten", (await page.textContent("dialog")).includes("Autopilot starten"));
+  await page.click("dialog .cancel");
+
+  // Autopilot spielt wirklich und legt dabei einen Spielstand an
+  await page.evaluate(() => void window.__autopilot.start());
+  await page.waitForFunction(() => __pokerogue.game.scene.getScene("battle").currentBattle?.waveIndex >= 1, null, { timeout: 90_000 });
+  await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
+  await page.waitForTimeout(3_000);
+  await page.screenshot({ path: "test-results/web-autopilot.png" });
+  const frames = await page.evaluate(
+    () =>
+      new Promise(resolve => {
+        const times = [];
+        const tick = now => (times.push(now), times.length < 240 ? requestAnimationFrame(tick) : resolve(times));
+        requestAnimationFrame(tick);
+      }),
+  );
+  const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+  console.log(`       Bildabstand im Kampf: Median ${gaps[120].toFixed(1)} ms, 95 % unter ${gaps[227].toFixed(1)} ms, laengster ${gaps.at(-1).toFixed(0)} ms`);
+  await page.evaluate(() => window.__autopilot.stop());
+
+  // Sicherung: beim Verlassen der Seite, danach Spielstand weg -> Wiederherstellung wird angeboten
+  const save = await page.evaluate(async () => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise(r => setTimeout(r, 1_000));
+    const key = Object.keys(localStorage).find(k => k.startsWith("data_"));
+    return { key, value: localStorage.getItem(key) };
+  });
+  await page.goto(root); // Spiel beenden, damit es nichts nachspeichert
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${root}spiel.html`);
+  await page.waitForSelector("dialog[open]", { timeout: 120_000 });
+  await page.click("dialog button:not(.cancel)");
+  await page.waitForFunction(key => window.pokerogueDesktop?.hadSave && localStorage.getItem(key), save.key, { timeout: 60_000 });
+  await ready("mit Zwischenspeicher");
+  check("Sicherung wiederhergestellt", (await page.evaluate(key => localStorage.getItem(key)?.length, save.key)) > 0);
+
+  // Update: neue Spielseite, neue Kennung
+  const next = JSON.parse(readFileSync(join(site, "files.json")));
+  const version = JSON.parse(readFileSync(join(site, "version.json")));
+  const html = readFileSync(join(site, "spiel.html"), "utf8").replace(firstId, "testupdate01");
+  next.id = version.id = "testupdate01";
+  next.files["spiel.html"] = createHash("sha256").update(html).digest("hex").slice(0, 12);
+  replaced.set("spiel.html", html).set("files.json", JSON.stringify(next)).set("version.json", JSON.stringify(version));
+  await page.goto(`${root}spiel.html`);
+  await page.waitForFunction(() => window.__pokerogueWeb?.id === "testupdate01", null, { timeout: 60_000 });
+  await ready("Start mit Update");
+  check("Update beim Oeffnen uebernommen", (await pageId()) === "testupdate01");
+
+  // Ohne Internet: Server weg
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await page.goto(`${root}spiel.html`);
+  await ready("Start ohne Internet");
+  check("Startet ohne Internet", (await pageId()) === "testupdate01");
+} catch (error) {
+  check("Ablauf", false, error.message);
+  await page.screenshot({ path: "test-results/web-fehler.png" }).catch(() => {});
+} finally {
+  await browser.close();
+  server.close();
+}

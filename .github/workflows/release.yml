@@ -3,6 +3,8 @@ name: Release
 # - taeglich: hat PokeRogue (Branch main) eine neue Version, wird sie gebaut, im iPhone-Simulator
 #   getestet und als Spiel-Update veroeffentlicht. Installierte Apps laden sie beim Oeffnen nach.
 # - bei App-Aenderungen auf dem Hauptzweig oder von Hand: zusaetzlich eine neue App (IPA).
+# - die Web-App (GitHub Pages) wird bei jedem dieser Laeufe getestet und neu veroeffentlicht,
+#   sobald das Repo oeffentlich ist.
 # - auf anderen Branches: nur bauen und testen.
 
 on:
@@ -11,6 +13,7 @@ on:
   push:
     paths-ignore: ["**.md", apps.json, game-version.json, LICENSE]
   workflow_dispatch:
+  public: # Repo wurde oeffentlich: Web-App zum ersten Mal veroeffentlichen
 
 permissions:
   contents: write
@@ -31,21 +34,35 @@ jobs:
       build: ${{ steps.check.outputs.build }}
       app: ${{ steps.check.outputs.app }}
       commit: ${{ steps.check.outputs.commit }}
+      publish: ${{ steps.check.outputs.publish }}
+      public: ${{ steps.check.outputs.public }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
 
       - name: Neue PokeRogue-Version suchen
         id: check
         run: |
           commit=$(git ls-remote https://github.com/pagefaultgames/pokerogue.git refs/heads/main | cut -f1)
           [ -n "$commit" ] || { echo "::error::PokeRogue main nicht gefunden"; exit 1; }
-          app=${{ github.event_name != 'schedule' }}
-          build=$app
+          app=false
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) app=true ;;
+            # Eine neue App nur, wenn sich an der App etwas geaendert hat
+            push) git diff --quiet HEAD~1 HEAD -- App project.yml 2>/dev/null || app=true ;;
+          esac
+          build=${{ github.event_name != 'schedule' }}
+          repo=$(gh api "repos/$GITHUB_REPOSITORY")
+          publish=false; [ "$GITHUB_REF_NAME" = "$(jq -r .default_branch <<< "$repo")" ] && publish=true
+          public=$(jq -r '.private | not' <<< "$repo")
           [ "$commit" = "$(jq -r .commit game-version.json)" ] || build=true
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "PokeRogue $commit, bauen: $build, neue App: $app" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+          echo "PokeRogue $commit, bauen: $build, neue App: $app, veroeffentlichen: $publish, oeffentlich: $public" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v5
         if: steps.check.outputs.build == 'true'
@@ -73,13 +90,87 @@ jobs:
           cat out/result.json >> "$GITHUB_STEP_SUMMARY"
           scripts/test-updates.sh "$(ls out/manifest-*.bin 2>/dev/null || echo "$previous")" ${{ steps.check.outputs.commit }}
 
+      - name: Web-App bauen
+        if: steps.check.outputs.build == 'true'
+        run: |
+          curl -fsSL --retry 3 -o App/Resources/autopilot.js \
+            https://raw.githubusercontent.com/Bernouillle/pokerogue-desktop/main/autopilot/autopilot.js
+          node scripts/build-web.mjs --commit ${{ steps.check.outputs.commit }}
+
       - uses: actions/cache/save@v4
         if: steps.check.outputs.build == 'true'
         with:
           path: |
             out
             out-test
+            App/Resources/autopilot.js
           key: spiel-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/cache/save@v4
+        if: steps.check.outputs.build == 'true'
+        with:
+          path: site
+          key: site-${{ github.run_id }}-${{ github.run_attempt }}
+
+  web:
+    name: Web-App testen (WebKit)
+    needs: game
+    if: needs.game.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: site
+          key: site-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: site-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      - name: Testen
+        run: |
+          npm install --no-save --no-package-lock --silent playwright@1
+          npx playwright install webkit
+          node scripts/web-test.mjs webkit
+
+      - name: Bilder ins Protokoll (JPEG als Base64)
+        if: always()
+        run: |
+          for f in test-results/*.png; do
+            sips -Z 1000 -s format jpeg -s formatOptions 60 "$f" --out /tmp/x.jpg > /dev/null
+            echo "IMG $(basename "$f") $(base64 -i /tmp/x.jpg | tr -d '\n')"
+          done
+
+      - uses: actions/upload-pages-artifact@v4
+        if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
+        with:
+          path: site
+
+  pages:
+    name: Web-App veroeffentlichen
+    needs: [game, web]
+    if: needs.game.outputs.publish == 'true' && needs.game.outputs.public == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Warten, bis GitHub Pages eingeschaltet ist
+        run: |
+          for i in $(seq 1 30); do
+            gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url && exit 0
+            echo "::notice::Bitte einschalten: Settings > Pages > Source: GitHub Actions"
+            sleep 30
+          done
+          exit 1
+
+      - uses: actions/deploy-pages@v4
+        id: deploy
 
   ios:
     name: App bauen, testen, veroeffentlichen
@@ -98,6 +189,7 @@ jobs:
           path: |
             out
             out-test
+            App/Resources/autopilot.js
           key: spiel-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: spiel-${{ github.run_id }}-
           fail-on-cache-miss: true
@@ -105,8 +197,6 @@ jobs:
       - name: Projekt erzeugen
         run: |
           mv out/base.bin out/base-manifest.json App/Resources/
-          curl -fsSL --retry 3 -o App/Resources/autopilot.js \
-            https://raw.githubusercontent.com/Bernouillle/pokerogue-desktop/main/autopilot/autopilot.js
           brew install --quiet xcodegen
           xcodegen generate
 
@@ -146,7 +236,7 @@ jobs:
           ls -l PokeRogue.ipa
 
       - name: Spiel-Update veroeffentlichen
-        if: github.ref_name == github.event.repository.default_branch
+        if: needs.game.outputs.publish == 'true'
         run: |
           if [ -f out/latest.json ]; then
             gh release view spieldaten > /dev/null 2>&1 || gh release create spieldaten --prerelease \
@@ -160,7 +250,7 @@ jobs:
           fi
 
       - name: App veroeffentlichen
-        if: env.APP == 'true' && github.ref_name == github.event.repository.default_branch
+        if: env.APP == 'true' && needs.game.outputs.publish == 'true'
         run: |
           game=$(jq -r .game out/result.json)
           gh release create "v$VERSION" PokeRogue.ipa --target "$GITHUB_SHA" --title "PokeRogue iOS $VERSION" \
@@ -168,7 +258,7 @@ jobs:
           node scripts/altstore-source.mjs "$VERSION" ${{ github.run_number }} "$(stat -f %z PokeRogue.ipa)" "Enthält PokeRogue $game."
 
       - name: Stand festhalten
-        if: github.ref_name == github.event.repository.default_branch
+        if: needs.game.outputs.publish == 'true'
         run: |
           jq -n --arg commit "${{ needs.game.outputs.commit }}" --slurpfile r out/result.json \
             '{commit: $commit, game: $r[0].game, content: $r[0].content}' > game-version.json

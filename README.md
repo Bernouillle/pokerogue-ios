@@ -4,7 +4,18 @@
 lädt die App beim Öffnen selbst nach. Schwester-Projekt von
 [pokerogue-desktop](https://github.com/Bernouillle/pokerogue-desktop). Inoffizielles, nicht kommerzielles Fanprojekt.
 
-## Installieren (Windows-PC, kostenlose Apple-ID)
+## Web-App (ohne Hilfsmittel, empfohlen)
+
+1. Auf dem iPhone in Safari **https://bernouillle.github.io/pokerogue-ios/** öffnen.
+2. *Teilen > Zum Home-Bildschirm > Hinzufügen*, dann PokeRogue vom Home-Bildschirm starten.
+
+Sie läuft im Vollbild, ist bei jedem Öffnen aktuell und enthält den Autopiloten (Knopf **•••** oben in der Mitte). Beim ersten Start lädt
+sie ein Paket von rund 7 MB, danach im Hintergrund rund 23 MB Kampfdaten. Was schon einmal geladen wurde, geht auch ohne Internet.
+Spielstände liegen auf dem iPhone und lassen sich mit der Desktop-App austauschen (*••• > Spielstand …*).
+
+Einmalig nötig, damit GitHub die Seite ausliefert: Repo öffentlich stellen, dann *Settings > Pages > Source: GitHub Actions*.
+
+## Native App installieren (Windows-PC, kostenlose Apple-ID)
 
 Im App Store kann die App nicht stehen, deshalb wird sie über [AltStore](https://altstore.io) installiert. Voraussetzung: iOS 16.4.
 
@@ -49,6 +60,9 @@ Startet eine neue Spielversion nicht, kehrt die App von selbst zur vorigen zurü
   (Start, Update, Rückfall bei defektem Update, Spielstand) und veröffentlicht erst danach.
 - [`scripts/pack.mjs`](scripts/pack.mjs) vergleicht mit der letzten Version und packt nur neue Dateien in `pack-N.bin`. Die Pakete liegen im
   Release `spieldaten`, `latest.json` zeigt auf die neueste Version. Die App prüft jede Datei per SHA-256.
+
+- `web/` ist die Web-App: [`scripts/build-web.mjs`](scripts/build-web.mjs) baut sie nach `site/`, `web/sw.js` speichert Dateien nach
+  Prüfsumme und lädt den Start in einem Paket, [`scripts/web-test.mjs`](scripts/web-test.mjs) testet sie in WebKit.
 
 Selbst bauen (Mac mit Xcode 26, Node 24, XcodeGen):
 

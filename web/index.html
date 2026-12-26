@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <title>PokeRogue</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#1f1b2e" />
+  <meta name="apple-mobile-web-app-title" content="PokeRogue" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="./logo512.png" />
+  <link rel="icon" type="image/png" href="./logo128.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <script>
+    // Vom Home-Bildschirm geoeffnet: direkt ins Spiel
+    if (navigator.standalone || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches) {
+      location.replace("./spiel.html");
+    }
+  </script>
+  <style>
+    body { margin: 0; min-height: 100dvh; box-sizing: border-box; display: grid; place-content: center; justify-items: center;
+           padding: 32px max(24px, env(safe-area-inset-left)); background: #1f1b2e; color: #f2f0f7;
+           font: 17px/1.45 -apple-system, system-ui, sans-serif; }
+    main { max-width: 400px; }
+    img { display: block; width: 88px; height: 88px; border-radius: 20px; margin: 0 auto 16px; image-rendering: pixelated; }
+    h1 { margin: 0 0 8px; font-size: 28px; text-align: center; }
+    p { margin: 0 0 20px; }
+    .lead { text-align: center; color: #c9c2de; }
+    ol { margin: 0 0 24px; padding-left: 1.4em; }
+    li { margin-bottom: 10px; }
+    a.play { display: block; padding: 12px; border-radius: 12px; background: #4a4266; color: inherit; text-align: center; text-decoration: none; }
+    small { display: block; margin-top: 12px; color: #c9c2de; font-size: 14px; }
+    small a { color: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="./logo512.png" alt="" />
+    <h1>PokeRogue</h1>
+    <p class="lead">So kommt das Spiel als App auf deinen Home-Bildschirm:</p>
+    <ol>
+      <li>Öffne diese Seite in <strong>Safari</strong> und tippe auf <strong>Teilen</strong> (Quadrat mit Pfeil nach oben, je nach iOS-Version hinter „•••“).</li>
+      <li>Wähle <strong>Zum Home-Bildschirm</strong>. Falls die Option „Als Web-App öffnen“ erscheint, lass sie an.</li>
+      <li>Tippe auf <strong>Hinzufügen</strong> und starte PokeRogue vom Home-Bildschirm.</li>
+    </ol>
+    <a class="play" href="./spiel.html">Nur im Browser spielen</a>
+    <small>Browser und App haben getrennte Spielstände. Über „•••“ im Spiel kannst du einen Spielstand sichern und in der App laden.</small>
+    <small>Inoffizielles, nicht kommerzielles Fanprojekt. <a href="https://github.com/Bernouillle/pokerogue-ios">Quellcode</a> (AGPL-3.0)</small>
+  </main>
+</body>
+</html>
