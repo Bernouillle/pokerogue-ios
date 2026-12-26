@@ -7,6 +7,11 @@
   const KEEP_BACKUPS = 10;
   const BACKUP_MS = 10 * 60_000;
 
+  // Rahmen um das Spiel (spiel.html); ohne ihn, etwa in Tests, die Seite selbst
+  const host = window.parent !== window && window.parent.__rahmen ? window.parent : window;
+  const frame = (host.__rahmen ??= { lock: null, allowed: false, starts: 0 });
+  frame.starts++;
+
   // --- Speicher -------------------------------------------------------------
   const db = new Promise((resolve, reject) => {
     const open = indexedDB.open("pokerogue-ios", 1);
@@ -101,10 +106,23 @@
 
   /** Zustand des Spiels und der letzte vor dem vorigen Neuladen, zum Verschicken bei einem Haenger. */
   async function shareReport() {
-    const text = `${window.__bericht()}\n===== Vorheriger Start =====\n${(await previousReport) ?? "keiner"}`;
+    const text = `${window.__bericht()}\n===== Vorheriger Start =====\n${(await previousReport) ?? "keiner"}\n\n===== Letzte Starts =====\n${JSON.stringify(await restarts.catch(String), null, 1)}`;
     await share(new File([text], `pokerogue-bericht-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`, { type: "text/plain" }));
   }
   const previousReport = load("bericht").catch(() => null);
+  /** Die letzten Neustarts mit dem, was unmittelbar davor geschah. */
+  const restarts = previousReport.then(async previous => {
+    const list = (await load("starts")) ?? [];
+    const lastLines = (title, count) => (previous?.split(`${title}:\n`)[1]?.split("\n\n")[0] ?? "").trim().split("\n").slice(-count);
+    list.unshift({
+      start: new Date().toISOString(),
+      art: frame.starts > 1 ? "nur das Spiel" : "ganze App",
+      davor: [...lastLines("Verlauf", 3), ...lastLines("Autopilot", 2)],
+    });
+    await save("starts", list.slice(0, 15));
+    return list.slice(0, 15);
+  });
+  restarts.catch(() => {});
   const keepReport = () => previousReport.then(() => save("bericht", window.__bericht())).catch(() => {});
 
   function importSave() {
@@ -179,31 +197,35 @@
   }
 
   // Bildschirm anlassen, solange der Autopilot spielt. Safari erlaubt das je Seitenaufruf erst nach einer
-  // Beruehrung; deshalb wird die Erlaubnis bei der ersten geholt, egal wofuer sie war. Danach geht es immer.
-  let wakeLock = null;
-  let allowed = false;
+  // Beruehrung; deshalb wird die Erlaubnis bei der ersten geholt, egal wofuer sie war. Sie gehoert dem Rahmen
+  // (spiel.html) und gilt damit weiter, wenn sich nur das Spiel darin neu laedt.
   async function lockScreen() {
-    const lock = await navigator.wakeLock.request("screen").catch(err => void (allowed && console.warn(`Bildschirm bleibt nicht an: ${err.message}`)));
+    const lock = await host.navigator.wakeLock
+      .request("screen")
+      .catch(err => void (frame.allowed && console.warn(`Bildschirm bleibt nicht an: ${err.message}`)));
     if (!lock) return;
-    allowed = true;
-    if (wakeLock && !wakeLock.released) return void lock.release();
-    wakeLock = lock;
+    frame.allowed = true;
+    if (frame.lock && !frame.lock.released) return void lock.release();
+    frame.lock = lock;
   }
+  let stoppedFor = 0;
   async function keepAwake() {
-    if (!navigator.wakeLock) return;
+    if (!host.navigator.wakeLock) return;
     const running = !!window.__autopilot?.running;
-    if (running && document.visibilityState === "visible" && (!wakeLock || wakeLock.released)) await lockScreen();
-    else if (!running && wakeLock) {
-      wakeLock.release();
-      wakeLock = null;
+    if (running && document.visibilityState === "visible" && (!frame.lock || frame.lock.released)) await lockScreen();
+    // Erst loslassen, wenn der Autopilot geladen ist und einige Sekunden nicht spielt: nach einem Neuladen startet er gleich
+    stoppedFor = running || !window.__autopilot ? 0 : stoppedFor + 1;
+    if (stoppedFor > 3 && frame.lock) {
+      frame.lock.release();
+      frame.lock = null;
     }
-    hint.hidden = !running || allowed;
+    hint.hidden = !running || frame.allowed;
   }
   for (const type of ["touchend", "click", "keydown"]) {
     addEventListener(
       type,
       () => {
-        if (navigator.wakeLock && !allowed) lockScreen().then(keepAwake);
+        if (host.navigator.wakeLock && !frame.allowed) lockScreen().then(keepAwake);
       },
       { capture: true, passive: true },
     );
@@ -319,7 +341,7 @@
   }
 
   /**
-   * Laeuft vor dem Spiel (spiel.html wartet darauf): Beim ersten Mal alles zum Starten in einem Stueck
+   * Laeuft vor dem Spiel (kern.html wartet darauf): Beim ersten Mal alles zum Starten in einem Stueck
    * laden, sonst nach einer neuen Version sehen. Klappt das nicht, startet das Spiel trotzdem.
    */
   async function prepare() {
@@ -337,6 +359,12 @@
       if (!sw.controller) return;
     }
     registration.catch(err => console.warn("Service Worker", err));
+    // Der Rahmen hat sich geaendert: ihn einmal mit neu laden
+    if (page.shell && host !== window && frame.version !== page.shell && sessionStorage.getItem("rahmen-neu") !== page.shell) {
+      sessionStorage.setItem("rahmen-neu", page.shell);
+      host.location.reload();
+      await new Promise(() => {});
+    }
     if (!navigator.onLine) return;
     const id = await askWorker("aktualisieren", 90_000);
     // Neue Version geladen: Seite einmal damit neu oeffnen

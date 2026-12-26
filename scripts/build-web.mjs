@@ -55,7 +55,7 @@ swap(
 	<meta name="apple-mobile-web-app-capable" content="yes" />
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 	<link rel="stylesheet" href="./app/app.css" />
-	<script>window.__pokerogueWeb = { id: "@ID@", game: ${JSON.stringify(game)} };</script>
+	<script>window.__pokerogueWeb = { id: "@ID@", game: ${JSON.stringify(game)}, shell: "@SHELL@" };</script>
 	<script src="./app/waechter.js"></script>
 	<script src="./app/text-upload.js"></script>
 	<script src="./app/app.js"></script>
@@ -66,6 +66,15 @@ swap(/fetch\("\.\/asset-manifest\.json", \{ cache: "no-store" \}\)/, 'window.__p
 rmSync(join(out, "index.html"));
 copyFileSync("web/index.html", join(out, "index.html"));
 
+// spiel.html ist nur ein Rahmen, das Spiel laeuft darin als kern.html. Laedt sich das Spiel neu, bleibt der
+// Rahmen stehen und mit ihm die Erlaubnis von Safari, den Bildschirm anzulassen (siehe lockScreen in app.js).
+const metas = page.split("</head>")[0].match(/<title>.*?<\/title>|<meta name="(?:apple-|viewport|theme-color|robots)[^>]*>|<link rel="(?:apple-touch-icon|shortcut icon|manifest)"[^>]*>/g);
+if (!metas.some(tag => tag.includes("viewport")) || !metas.some(tag => tag.includes("manifest"))) throw new Error("index.html hat sich geaendert: Kopfzeilen fehlen");
+const shell = readFileSync("web/rahmen.html", "utf8").replace("<!-- KOPF -->", () => metas.join("\n    "));
+const shellId = hash(shell);
+page = page.replace("@SHELL@", shellId);
+writeFileSync(join(out, "spiel.html"), shell.replace("@SHELL@", shellId));
+
 const files = {};
 for (const entry of readdirSync(out, { recursive: true, withFileTypes: true })) {
   if (!entry.isFile()) continue;
@@ -75,8 +84,8 @@ for (const entry of readdirSync(out, { recursive: true, withFileTypes: true })) 
 const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
 const id = hash(JSON.stringify(sorted) + page);
 page = page.replace("@ID@", id);
-writeFileSync(join(out, "spiel.html"), page);
-sorted["spiel.html"] = hash(page);
+writeFileSync(join(out, "kern.html"), page);
+sorted["kern.html"] = hash(page);
 
 // Pakete: viele kleine Dateien in einem Abruf (Aufbau siehe loadPack in web/sw.js)
 const PACKS = {

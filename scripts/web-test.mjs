@@ -63,11 +63,11 @@ await context.addInitScript(watchPhases);
 // Bildschirmsperre wie in Safari (WebKit, WakeLock.cpp): je Seitenaufruf erst nach einer Beruehrung erlaubt
 await context.addInitScript(() => {
   let allowed = false;
-  let touchedAt = -Infinity; // nicht navigator.userActivation: page.evaluate gilt dort auch als Beruehrung
-  for (const type of ["touchend", "click"]) addEventListener(type, event => event.isTrusted && (touchedAt = performance.now()), true);
+  // Beruehrungen im Spiel gelten auch fuer den Rahmen. Nicht navigator.userActivation: page.evaluate zaehlt dort mit.
+  for (const type of ["touchend", "click"]) addEventListener(type, event => event.isTrusted && (window.top.__touchedAt = Date.now()), true);
   window.__screenLocks = 0;
   const request = async () => {
-    allowed ||= performance.now() - touchedAt < 1_000;
+    allowed ||= Date.now() - (window.top.__touchedAt ?? 0) < 1_000;
     if (!allowed) throw new DOMException("Permission was denied", "NotAllowedError");
     window.__screenLocks++;
     const lock = { released: false, release: async () => lock.released || ((lock.released = true), window.__screenLocks--) };
@@ -75,9 +75,26 @@ await context.addInitScript(() => {
   };
   Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
 });
-const page = await context.newPage();
+const outer = await context.newPage();
+/** Das Spiel laeuft im Rahmen (spiel.html). Alles, was die Seite selbst betrifft, geht dorthin. */
+const inGame = new Set(["evaluate", "waitForFunction", "waitForSelector", "click", "textContent"]);
+async function gameFrame() {
+  for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(r => setTimeout(r, 50))) {
+    const inside = outer.frame({ name: "spiel" });
+    if (inside) return inside;
+    if (!outer.url().endsWith("/spiel.html")) return outer.mainFrame();
+  }
+  throw new Error("Rahmen ohne Spiel");
+}
+const page = new Proxy(outer, {
+  get(target, name) {
+    if (inGame.has(name)) return async (...args) => (await gameFrame())[name](...args);
+    const value = target[name];
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
 page.on("pageerror", error => console.log("Seitenfehler:", error.message));
-page.on("framenavigated", frame => frame === page.mainFrame() && console.log("       Seite geladen:", new URL(frame.url()).pathname));
+page.on("framenavigated", frame => console.log("       Seite geladen:", new URL(frame.url()).pathname));
 page.on("console", message => /\[AP\].*(haengt|Fehler|Keine Aenderung)/i.test(message.text()) && console.log("Autopilot:", message.text()));
 
 async function ready(label) {
@@ -122,6 +139,7 @@ try {
   await page.goto(root);
   await page.screenshot({ path: "test-results/web-installieren.png" });
   await page.click("a.play", { noWaitAfter: true });
+  await page.waitForURL("**/spiel.html", { waitUntil: "commit" });
   await page.waitForSelector("#app-loading progress");
   await page.screenshot({ path: "test-results/web-laden.png" });
   await ready("erster Start");
@@ -157,13 +175,21 @@ try {
   await ready("nach Abbruch durch iOS");
   await page.waitForFunction(() => window.__autopilot?.running, null, { timeout: 15_000 }).catch(() => {});
   check("Autopilot macht nach dem Neuladen weiter", await page.evaluate(() => !!window.__autopilot?.running));
-  const screen = () => page.evaluate(() => ({ an: window.__screenLocks, hinweis: !document.querySelector("#app-hint").hidden }));
+  const screen = () => page.evaluate(() => ({ an: window.top.__screenLocks, hinweis: !document.querySelector("#app-hint").hidden }));
   await page.waitForSelector("#app-hint:not([hidden])", { timeout: 20_000 }).catch(() => {});
   const untouched = await screen();
   await page.screenshot({ path: "test-results/web-hinweis.png" });
   await page.touchscreen.tap(300, 200);
   await page.waitForTimeout(3_000);
   const touched = await screen();
+  // Das Spiel laedt sich selbst neu, niemand tippt: Der Rahmen haelt den Bildschirm weiter an
+  await page.evaluate(() => setTimeout(() => location.reload(), 0));
+  await page.waitForTimeout(1_500);
+  await ready("Spiel neu geladen");
+  await page.waitForFunction(() => window.__autopilot?.running, null, { timeout: 15_000 }).catch(() => {});
+  await page.waitForTimeout(6_000);
+  const reloaded = { ...(await screen()), autopilot: await page.evaluate(() => window.__autopilot.running) };
+  check("Bildschirm bleibt nach Neuladen ohne Beruehrung an", reloaded.an === 1 && !reloaded.hinweis && reloaded.autopilot, JSON.stringify(reloaded));
   check("Bildschirm bleibt nach einer Beruehrung an", untouched.hinweis && touched.an === 1 && !touched.hinweis, JSON.stringify({ untouched, touched }));
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   // Chromium laeuft auf GitHub ohne Grafikkarte: dort haelt der Autopilot das Spiel sonst fuer haengend und laedt neu
@@ -244,7 +270,7 @@ try {
     await sound.context.resume();
     return { phase: heal.phaseName, sekunden: Math.round((performance.now() - start) / 100) / 10 };
   });
-  await page.waitForTimeout(3_000);
+  await outer.waitForFunction(() => window.__screenLocks === 0, null, { timeout: 30_000 }).catch(() => {});
   check("Ohne Autopilot darf der Bildschirm ausgehen", (await screen()).an === 0);
   check("Heilung endet auch ohne Ton", healing.phase === "PartyHealPhase" && healing.sekunden < 8, JSON.stringify(healing));
 
@@ -269,10 +295,10 @@ try {
   // Update: neue Spielseite, neue Kennung
   const next = JSON.parse(readFileSync(join(site, "files.json")));
   const version = JSON.parse(readFileSync(join(site, "version.json")));
-  const html = readFileSync(join(site, "spiel.html"), "utf8").replace(firstId, "testupdate01");
+  const html = readFileSync(join(site, "kern.html"), "utf8").replace(firstId, "testupdate01");
   next.id = version.id = "testupdate01";
-  next.files["spiel.html"] = createHash("sha256").update(html).digest("hex").slice(0, 12);
-  replaced.set("spiel.html", html).set("files.json", JSON.stringify(next)).set("version.json", JSON.stringify(version));
+  next.files["kern.html"] = createHash("sha256").update(html).digest("hex").slice(0, 12);
+  replaced.set("kern.html", html).set("files.json", JSON.stringify(next)).set("version.json", JSON.stringify(version));
   await page.goto(`${root}spiel.html`);
   await page.waitForFunction(() => window.__pokerogueWeb?.id === "testupdate01", null, { timeout: 60_000 });
   await ready("Start mit Update");

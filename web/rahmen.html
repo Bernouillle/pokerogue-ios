@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- KOPF -->
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #484050;
+        touch-action: none;
+      }
+      iframe {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+    </style>
+    <script>
+      // Bleibt erhalten, wenn sich nur das Spiel neu laedt (app.js)
+      window.__rahmen = { version: "@SHELL@", lock: null, allowed: false, starts: 0 };
+    </script>
+  </head>
+  <body>
+    <iframe name="spiel" src="./kern.html" title="PokeRogue" allow="autoplay; fullscreen; gamepad; screen-wake-lock; web-share"></iframe>
+    <script>
+      const game = document.querySelector("iframe");
+      const focus = () => game.contentWindow.focus();
+      game.addEventListener("load", focus);
+      window.addEventListener("focus", focus);
+    </script>
+  </body>
+</html>
