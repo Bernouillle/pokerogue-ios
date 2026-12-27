@@ -1,0 +1,49 @@
+name: Speicher messen
+
+# Von Hand oder bei Aenderungen am Messprogramm: Wie viel Speicher braucht das Spiel in WebKit (Safari),
+# waehrend der Autopilot spielt? Veroeffentlicht nichts.
+on:
+  workflow_dispatch:
+  push:
+    paths: [scripts/speicher-test.mjs, .github/workflows/speicher.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          corepack enable
+          commit=$(git ls-remote https://github.com/pagefaultgames/pokerogue.git refs/heads/main | cut -f1)
+          node scripts/build-game.mjs $commit
+          curl -fsSL --retry 3 -o App/Resources/autopilot.js \
+            https://raw.githubusercontent.com/Bernouillle/pokerogue-desktop/main/autopilot/autopilot.js
+          node scripts/build-web.mjs --commit $commit
+      - uses: actions/cache/save@v4
+        with:
+          path: site
+          key: speicher-${{ github.run_id }}
+
+  messen:
+    needs: bauen
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with:
+          path: site
+          key: speicher-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: |
+          npm install --no-save --no-package-lock --silent playwright@1
+          npx playwright install webkit
+      - run: node scripts/speicher-test.mjs webkit 180
+      - run: node scripts/speicher-test.mjs webkit 180 ohneMusik
