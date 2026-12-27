@@ -282,6 +282,34 @@ try {
     await sound.context.resume();
     return { phase: heal.phaseName, sekunden: Math.round((performance.now() - start) / 100) / 10 };
   });
+  // Ohne Ton wird keine Musik geladen, danach nur das zuletzt verlangte Stueck (web/ton.js)
+  const music = await page.evaluate(async () => {
+    const { sound, scene } = __pokerogue.game;
+    const { load, loadBgm } = scene.getScene("battle");
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const asked = [];
+    const audio = load.audio;
+    load.audio = (key, ...rest) => (asked.push(key), audio.call(load, key, ...rest));
+    // Stumm wie im Schnelldurchlauf des Autopiloten
+    sound.mute = true;
+    loadBgm("bw/heal");
+    await wait(500);
+    const muted = [...asked];
+    const resume = sound.context.resume;
+    sound.context.resume = () => Promise.resolve();
+    await sound.context.suspend();
+    sound.mute = false;
+    const last = loadBgm("bw/evolution");
+    await wait(500);
+    const silent = [...asked];
+    sound.context.resume = resume;
+    await sound.context.resume();
+    await Promise.race([last, wait(10_000)]);
+    delete load.audio;
+    return { muted, silent, asked, einstellung: JSON.parse(localStorage.getItem("settings")).audio.bgmStreaming };
+  });
+  check("Ohne Ton keine Musik im Speicher", !music.muted.length && !music.silent.length && music.asked.join() === "bw/evolution" && music.einstellung, JSON.stringify(music));
+  check("Fehlerbericht nennt den Speicher", /"bilderMB": [1-9]/.test(await page.evaluate(() => window.__bericht())));
   await outer.waitForFunction(() => window.__screenLocks === 0, null, { timeout: 30_000 }).catch(() => {});
   check("Ohne Autopilot darf der Bildschirm ausgehen", (await screen()).an === 0);
   check("Heilung endet auch ohne Ton", healing.phase === "PartyHealPhase" && healing.sekunden < 8, JSON.stringify(healing));

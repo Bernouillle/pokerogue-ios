@@ -111,10 +111,10 @@
     phaseTicks++;
     if (current?.phaseName !== "PartyHealPhase" || current === healed) return;
     const { sound } = game();
-    const silent = sound.locked || (sound.context && sound.context.state !== "running");
+    const silent = sound.locked || sound.mute || (sound.context && sound.context.state !== "running");
     if (phaseTicks < (silent ? HEAL_SILENT : HEAL_STALLED)) return;
     healed = current;
-    note(`Heilmusik endet nicht${silent ? " (Ton gesperrt)" : ""}, weiter ohne sie`);
+    note(`Heilmusik endet nicht${silent ? " (ohne Ton)" : ""}, weiter ohne sie`);
     current.end();
     current.end = () => {}; // falls die Musik doch noch endet
   }
@@ -130,6 +130,22 @@
       note(`Waechter: ${err.stack ?? err}`);
     }
   }, TICK_MS);
+
+  /** Was gerade Speicher braucht, in MB: iOS nennt keinen Grund, wenn es die App beendet. */
+  function memory() {
+    const { cache, textures, sound } = game() ?? {};
+    if (!cache || !textures) return null;
+    const mb = bytes => Math.round(bytes / 1e6);
+    const pictures = Object.values(textures.list).flatMap(texture => texture.source);
+    const tracks = cache.audio.getKeys().map(key => cache.audio.get(key));
+    return {
+      bilder: pictures.length,
+      bilderMB: mb(pictures.reduce((sum, s) => sum + s.width * s.height * 4, 0)),
+      toene: tracks.length,
+      toeneMB: mb(tracks.reduce((sum, t) => sum + (t?.length ?? 0) * (t?.numberOfChannels ?? 0) * 4, 0)),
+      klingen: sound?.sounds?.length,
+    };
+  }
 
   /** Zustand als Text, fuer "Fehlerbericht teilen". */
   window.__bericht = () => {
@@ -154,6 +170,7 @@
       ton: `${sound?.context?.state} gesperrt: ${sound?.locked}`,
       grafikVerloren: renderer?.gl?.isContextLost?.(),
       bilderJeSekunde: Math.round(loop?.actualFps ?? 0),
+      speicher: memory(),
       autopilot: `${window.__autopilot?.version} laeuft: ${!!window.__autopilot?.running}`,
     };
     return `${JSON.stringify(state, null, 1)}\n\nVerlauf:\n${lines.join("\n")}\n\nAutopilot:\n${(window.__autopilot?.log ?? []).slice(-40).join("\n")}\n`;
