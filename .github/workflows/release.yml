@@ -11,7 +11,7 @@ on:
   schedule:
     - cron: "30 4 * * *" # 05:30 Uhr deutscher Winterzeit
   push:
-    paths-ignore: ["**.md", apps.json, game-version.json, LICENSE]
+    paths-ignore: ["**.md", apps.json, game-version.json, LICENSE, scripts/speicher-test.mjs, .github/workflows/speicher.yml]
   workflow_dispatch:
   public: # Repo wurde oeffentlich: Web-App zum ersten Mal veroeffentlichen
 
