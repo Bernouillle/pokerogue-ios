@@ -34,7 +34,12 @@ jobs:
   messen:
     needs: bauen
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 15
+    # Beide Messungen gleichzeitig. 180 s, weil die Abstuerze erst nach ein bis drei Minuten kamen.
+    strategy:
+      fail-fast: false
+      matrix:
+        art: ["", ohneMusik]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
@@ -45,5 +50,4 @@ jobs:
       - run: |
           npm install --no-save --no-package-lock --silent playwright@1
           npx playwright install webkit
-      - run: node scripts/speicher-test.mjs webkit 180
-      - run: node scripts/speicher-test.mjs webkit 180 ohneMusik
+      - run: node scripts/speicher-test.mjs webkit 180 ${{ matrix.art }}
