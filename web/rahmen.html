@@ -32,6 +32,16 @@
       const focus = () => game.contentWindow.focus();
       game.addEventListener("load", focus);
       window.addEventListener("focus", focus);
+      // Automodus an, aber das Spiel gibt zwei Minuten kein Lebenszeichen (etwa nach einem misslungenen Laden)
+      let seen, silent = 0;
+      setInterval(() => {
+        const { autoMode, beat } = window.__rahmen;
+        silent = autoMode && document.visibilityState === "visible" && beat === seen ? silent + 10 : 0;
+        seen = beat;
+        if (silent < 120) return;
+        silent = 0;
+        game.src = "./kern.html";
+      }, 10_000);
     </script>
   </body>
 </html>

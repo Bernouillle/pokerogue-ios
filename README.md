@@ -9,7 +9,7 @@ lädt die App beim Öffnen selbst nach. Schwester-Projekt von
 1. Auf dem iPhone in Safari **https://bernouillle.github.io/pokerogue-ios/** öffnen.
 2. *Teilen > Zum Home-Bildschirm > Hinzufügen*, dann PokeRogue vom Home-Bildschirm starten.
 
-Sie läuft im Vollbild, ist bei jedem Öffnen aktuell und enthält den Autopiloten (Knopf **•••** oben in der Mitte). Beim ersten Start lädt
+Sie läuft im Vollbild, ist bei jedem Öffnen aktuell und enthält den Autopiloten (Schalter **Auto** oben, bleibt über Neustarts hinweg an). Beim ersten Start lädt
 sie ein Paket von rund 7 MB, danach im Hintergrund rund 23 MB Kampfdaten. Was schon einmal geladen wurde, geht auch ohne Internet.
 Spielstände liegen auf dem iPhone und lassen sich mit der Desktop-App austauschen (*••• > Spielstand …*).
 

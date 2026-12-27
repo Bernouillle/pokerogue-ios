@@ -159,13 +159,13 @@ try {
   await page.click("#app-menu");
   await page.waitForSelector("dialog[open]");
   await page.screenshot({ path: "test-results/web-menue.png" });
-  check("Menue zeigt den Autopiloten", (await page.textContent("dialog")).includes("Autopilot starten"));
+  check("Menue zeigt den Autopiloten", (await page.textContent("dialog")).includes("Automodus einschalten"));
   await page.click("dialog .cancel");
 
   // Autopilot spielt wirklich und legt dabei einen Spielstand an
   // Einfuehrung selbst durchklicken: auf langsamen Rechnern dauert sie so lange, dass der Autopilot sie fuer haengend haelt
   await pressUntil("TitlePhase");
-  await page.evaluate(() => void window.__autopilot.start());
+  await page.click("#app-auto");
   // Der Autopilot laedt die Seite selbst neu, wenn das Spiel haengt, und macht dann weiter: kurz ohne Spiel ist erlaubt
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith("sessionData")), null, { timeout: 60_000 });
@@ -190,11 +190,21 @@ try {
   await page.waitForTimeout(6_000);
   const reloaded = { ...(await screen()), autopilot: await page.evaluate(() => window.__autopilot.running) };
   check("Bildschirm bleibt nach Neuladen ohne Beruehrung an", reloaded.an === 1 && !reloaded.hinweis && reloaded.autopilot, JSON.stringify(reloaded));
+  // Der Autopilot gibt nach mehreren Haengern auf: Der Automodus laedt neu und startet ihn wieder
+  await page.evaluate(() => {
+    window.__vorher = true;
+    window.__autopilot.stop("Spiel haengt wiederholt (Test)");
+  });
+  const revived = await page
+    .waitForFunction(() => !window.__vorher && window.__autopilot?.running, null, { timeout: 90_000 })
+    .then(() => true, () => false);
+  await page.screenshot({ path: "test-results/web-automodus.png" });
+  check("Automodus startet einen aufgegebenen Autopiloten wieder", revived);
   check("Bildschirm bleibt nach einer Beruehrung an", untouched.hinweis && touched.an === 1 && !touched.hinweis, JSON.stringify({ untouched, touched }));
   await page.waitForFunction(() => globalThis.__pokerogue?.game?.scene.getScene("battle")?.currentBattle?.waveIndex >= 1, null, { timeout: 120_000 });
   // Chromium laeuft auf GitHub ohne Grafikkarte: dort haelt der Autopilot das Spiel sonst fuer haengend und laedt neu
   const softwareGraphics = engine === "chromium";
-  if (softwareGraphics) await page.evaluate(() => window.__autopilot.stop());
+  if (softwareGraphics) await page.evaluate(() => document.querySelector("#app-auto").click());
   await page.waitForTimeout(3_000);
   // Wird wirklich etwas gezeichnet? Direkt nach dem Zeichnen Bildpunkte lesen, 12 Sekunden lang.
   const drawing = page.evaluate(
@@ -230,7 +240,7 @@ try {
   const drawn = await drawing;
   check("Kampf wird gezeichnet", drawn.geprueft >= (softwareGraphics ? 2 : 4) && drawn.schwarz <= drawn.geprueft / 4 && !drawn.verloren && !drawn.fehler, JSON.stringify(drawn));
   if (!softwareGraphics) await measureFrames();
-  await page.evaluate(() => window.__autopilot.stop());
+  if (!softwareGraphics) await page.evaluate(() => document.querySelector("#app-auto").click());
 
   // Eine Datei kommt nie an: Das Spiel muss trotzdem weiterlaufen (web/waechter.js)
   const seconds = await page.evaluate(

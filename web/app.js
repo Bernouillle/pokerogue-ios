@@ -166,34 +166,55 @@
     return candidates.filter(versionOf).reduce((best, c) => (!best || newer(versionOf(c), versionOf(best)) ? c : best), null);
   }
 
-  // Laedt iOS die Seite neu (Speicher knapp, App im Hintergrund beendet), weiss der Autopilot nichts mehr
-  // davon. Deshalb wird hier laufend festgehalten, ob er spielt, und er danach wieder gestartet.
-  const RESUME_WITHIN_MS = 12 * 3_600_000;
-  const RESTART_WINDOW_MS = 15 * 60_000;
-  const MAX_RESTARTS = 6; // so viele im Zeitfenster, danach nicht mehr von selbst
-  let runningNoted = null;
-  let lastNoted = 0;
-  async function noteRunning() {
-    const running = !!window.__autopilot?.running;
-    if (!window.__autopilot || (!running && !runningNoted)) return;
-    if (running !== runningNoted || Date.now() - lastNoted > 10_000) {
-      runningNoted = running;
-      lastNoted = Date.now();
-      await save("autopilot-laeuft", { running, at: lastNoted }).catch(() => {});
-    }
+  // Automodus: der Schalter oben. Er gilt, bis er ausgeschaltet wird, auch ueber jeden Neustart hinweg.
+  // Der Autopilot selbst gibt nach vier Neustarts in 15 Minuten auf; hier wird er dann wieder angeworfen.
+  const RESUME_KEY = "pokerogueAutopilotResume"; // damit macht er nach einem Neuladen von selbst weiter
+  const RETRY_S = [10, 30, 60, 120, 300]; // Wartezeit vor dem 1., 2., ... Versuch auf derselben Welle
+  let autoMode = false;
+  let blocked = true; // bis der Autopilot geladen und die Frage nach der Sicherung beantwortet ist
+  const autoModeLoaded = (async () => {
+    // Bis zu dieser Version wurde nur festgehalten, ob er zuletzt lief
+    autoMode = (await load("automodus")) ?? !!(await load("autopilot-laeuft"))?.running;
+    showAutoMode();
+  })().catch(err => console.warn("Automodus nicht lesbar", err));
+
+  async function setAutoMode(on) {
+    autoMode = on;
+    showAutoMode();
+    const ap = window.__autopilot;
+    if (on) await ap?.start();
+    else ap?.stop("von Hand");
+    keepAwake();
+    await save("automodus", on).catch(err => console.warn("Automodus nicht gespeichert", err));
   }
 
-  /** Vor dem Laden des Autopiloten: lief er beim letzten Mal noch, macht er ueber seinen eigenen Weg weiter. */
-  async function resumeAutopilot() {
-    const last = await load("autopilot-laeuft").catch(() => null);
-    if (!last?.running || Date.now() - last.at > RESUME_WITHIN_MS || !Object.keys(localStorage).some(isSave)) return;
-    const key = "pokerogueAutopilotResume";
-    if (sessionStorage.getItem(key)) return; // er hat selbst neu geladen
-    const recent = ((await load("neustarts").catch(() => null)) ?? []).filter(t => Date.now() - t < RESTART_WINDOW_MS);
-    await save("neustarts", [...recent, Date.now()]).catch(() => {});
-    console.warn(`Seite wurde beendet, waehrend der Autopilot lief (${recent.length + 1}. Mal in 15 Minuten)`);
-    if (recent.length >= MAX_RESTARTS) return;
-    sessionStorage.setItem(key, "[]");
+  function showAutoMode() {
+    frame.autoMode = autoMode;
+    autoButton.textContent = autoMode ? "Auto an" : "Auto aus";
+    autoButton.setAttribute("aria-checked", String(autoMode));
+  }
+
+  let offFor = 0;
+  /** Jede Sekunde: Ist der Automodus an, der Autopilot aber aus, nach kurzer Wartezeit wieder starten. */
+  async function watchAutoMode() {
+    frame.beat = (frame.beat ?? 0) + 1; // Lebenszeichen fuer den Rahmen
+    const ap = window.__autopilot;
+    if (!autoMode || blocked || !ap || ap.running || document.visibilityState !== "visible") {
+      offFor = 0;
+      return;
+    }
+    const wave = globalThis.__pokerogue?.game?.scene?.getScene("battle")?.currentBattle?.waveIndex ?? 0;
+    const last = JSON.parse(sessionStorage.getItem("automodus-versuche") ?? "null");
+    const tries = last && last.wave === wave && Date.now() - last.at < 30 * 60_000 ? last.tries : 0;
+    if (++offFor < RETRY_S[Math.min(tries, RETRY_S.length - 1)]) return;
+    offFor = 0;
+    sessionStorage.setItem("automodus-versuche", JSON.stringify({ wave, tries: tries + 1, at: Date.now() }));
+    console.warn(`Automodus: Autopilot steht (${ap.stopReason || "ohne Grund"}), ${tries + 1}. Neustart auf Welle ${wave}`);
+    if (/haengt/.test(ap.stopReason)) {
+      sessionStorage.setItem(RESUME_KEY, "[]");
+      await keepReport();
+      location.reload();
+    } else await ap.start();
   }
 
   // Bildschirm anlassen, solange der Autopilot spielt. Safari erlaubt das je Seitenaufruf erst nach einer
@@ -211,7 +232,7 @@
   let stoppedFor = 0;
   async function keepAwake() {
     if (!host.navigator.wakeLock) return;
-    const running = !!window.__autopilot?.running;
+    const running = autoMode || !!window.__autopilot?.running;
     if (running && document.visibilityState === "visible" && (!frame.lock || frame.lock.released)) await lockScreen();
     // Erst loslassen, wenn der Autopilot geladen ist und einige Sekunden nicht spielt: nach einem Neuladen startet er gleich
     stoppedFor = running || !window.__autopilot ? 0 : stoppedFor + 1;
@@ -238,6 +259,12 @@
     return node;
   };
 
+  const autoButton = el("button", { type: "button", id: "app-auto", role: "switch", title: "Automodus: Autopilot spielt, auch nach jedem Neustart" });
+  autoButton.onclick = () => {
+    autoButton.blur();
+    setAutoMode(!autoMode);
+  };
+
   // Nach einem Neuladen spielt der Autopilot ohne Beruehrung weiter: ohne Ton, und der Bildschirm ginge aus.
   const hint = el("div", { id: "app-hint", hidden: true, textContent: "Einmal tippen, damit der Bildschirm anbleibt und der Ton läuft" });
 
@@ -255,6 +282,7 @@
       if (cancel) dialog.append(Object.assign(button(cancel, ""), { className: "cancel" }));
       dialog.onclose = () => {
         dialog.remove();
+        document.activeElement?.blur(); // sonst loest die naechste Taste den Menueknopf aus statt im Spiel zu landen
         resolve(dialog.returnValue === "" ? null : Number(dialog.returnValue));
       };
       shield(dialog);
@@ -275,7 +303,7 @@
   async function openMenu() {
     const ap = window.__autopilot;
     const items = [
-      ap && [ap.running ? "Autopilot stoppen" : "Autopilot starten", () => (ap.running ? ap.stop("von Hand") : ap.start(), keepAwake())],
+      ap && [autoMode ? "Automodus ausschalten" : "Automodus einschalten", () => setAutoMode(!autoMode)],
       ["Spielstand sichern und teilen", exportSave],
       ["Spielstand aus Datei laden", importSave],
       ["Automatische Sicherung laden", restoreNewest],
@@ -305,19 +333,22 @@
     const button = el("button", { type: "button", id: "app-menu", ariaLabel: "App-Menü", textContent: "•••" });
     button.onclick = () => openMenu().catch(err => tell("Das hat nicht geklappt", String(err.message ?? err)));
     shield(button);
-    document.body.append(button, hint);
+    shield(autoButton);
+    document.body.append(button, autoButton, hint);
 
     navigator.storage?.persist?.().catch(() => {});
     setInterval(() => backUp("auto"), BACKUP_MS);
     setInterval(keepAwake, 2_000);
     setInterval(keepReport, 5_000);
-    setInterval(noteRunning, 1_000);
+    setInterval(watchAutoMode, 1_000);
 
     while (!gameReady()) await new Promise(r => setTimeout(r, 100));
     stopLoading();
     sw?.controller?.postMessage("kampfdaten");
     const code = await newestAutopilot();
-    await resumeAutopilot();
+    await autoModeLoaded;
+    // Ohne Spielstand zuerst nach der Sicherung fragen (unten), sonst gleich weiterspielen
+    if (autoMode && hadSave && !sessionStorage.getItem(RESUME_KEY)) sessionStorage.setItem(RESUME_KEY, "[]");
     if (code) document.head.append(el("script", { textContent: code }));
     if (!hadSave) {
       const [newest] = (await load("sicherungen").catch(() => null)) ?? [];
@@ -325,6 +356,7 @@
         await restore(parseSave(newest));
       }
     }
+    blocked = false;
   });
 
   // --- Starten und aktuell bleiben --------------------------------------------
@@ -408,6 +440,8 @@
         text.textContent = navigator.onLine ? "Das dauert länger als sonst." : "Keine Internetverbindung.";
         retry.hidden = false;
       }
+      // Im Automodus sieht niemand den Knopf
+      if (autoMode && Date.now() - changed > 90_000) location.reload();
     }, 20);
     stopLoading = () => {
       clearInterval(watch);
@@ -419,7 +453,7 @@
   sw?.addEventListener("message", async event => {
     if (event.data?.type === "fortschritt" && !gameReady()) bar(event.data.percent / 2, `Spiel wird geladen: ${event.data.percent} %`);
     // Beim Oeffnen kommt die neue Version von selbst. Hier: sie erschien, waehrend die App offen war.
-    if (event.data?.type !== "neue-version" || event.data.id === page.id || offered || !gameReady()) return;
+    if (event.data?.type !== "neue-version" || event.data.id === page.id || offered || autoMode || !gameReady()) return;
     offered = true;
     if (await ask("Neue Spielversion geladen", "Zum Verwenden wird das Spiel neu geladen. Der laufende Kampf beginnt dabei von vorn.", "Jetzt verwenden")) {
       await backUp("before-update");
@@ -429,10 +463,7 @@
   sw?.startMessages();
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      noteRunning(); // gerade erst gestoppt? Sofort merken, nicht erst beim naechsten Takt
-      return void backUp("background");
-    }
+    if (document.visibilityState === "hidden") return void backUp("background");
     keepAwake();
     if (gameReady()) sw?.controller?.postMessage("aktualisieren");
   });
