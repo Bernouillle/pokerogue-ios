@@ -161,6 +161,8 @@ try {
   await page.screenshot({ path: "test-results/web-menue.png" });
   check("Menue zeigt den Autopiloten", (await page.textContent("dialog")).includes("Automodus einschalten"));
   await page.click("dialog .cancel");
+  // Erst weiter, wenn der Menueknopf den Fokus los ist: sonst oeffnet die naechste Taste das Menue erneut
+  await page.waitForFunction(() => !document.querySelector("dialog") && document.activeElement === document.body);
 
   // Autopilot spielt wirklich und legt dabei einen Spielstand an
   // Einfuehrung selbst durchklicken: auf langsamen Rechnern dauert sie so lange, dass der Autopilot sie fuer haengend haelt
