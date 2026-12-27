@@ -101,8 +101,9 @@ for (let t = 0; t <= Number(seconds); t += 10) {
     const scene = game?.scene?.getScene("battle");
     const mb = n => Math.round(n / 1e6);
     const { decodiert, texBytes, ...rest } = window.__mem;
+    const verwaist = game.cache.audio.getKeys().filter(k => (game.cache.audio.get(k)?.duration ?? 0) > 15 && !game.sound.sounds.some(s => s.key === k)).length;
     const audio = game.cache.audio.getKeys().map(k => game.cache.audio.get(k)).reduce((s, b) => s + (b?.length ?? 0) * (b?.numberOfChannels ?? 0) * 4, 0);
-    return { welle: scene?.currentBattle?.waveIndex, decodiertMB: mb(decodiert), tonSpeicherMB: mb(audio), texMB: mb(texBytes), ...rest, sounds: game.sound.sounds.length, liste: Object.keys(game.textures.list).length, objekte: scene.children.list.length, heapMB: mb(performance.memory?.usedJSHeapSize ?? 0) };
+    return { welle: scene?.currentBattle?.waveIndex, runde: scene?.currentBattle?.turn, phase: scene?.phaseManager?.getCurrentPhase?.()?.phaseName, autopilot: window.__autopilot?.log?.at(-1)?.slice(0, 90), decodiertMB: mb(decodiert), tonSpeicherMB: mb(audio), texMB: mb(texBytes), ...rest, sounds: game.sound.sounds.length, verwaist, liste: Object.keys(game.textures.list).length, objekte: scene.children.list.length, heapMB: mb(performance.memory?.usedJSHeapSize ?? 0) };
   }).catch(error => ({ fehler: error.message.slice(0, 80) }));
   console.log(String(t).padStart(4), JSON.stringify(processes()), JSON.stringify(state));
   await page.waitForTimeout(10_000);
