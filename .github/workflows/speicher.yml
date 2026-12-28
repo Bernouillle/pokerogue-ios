@@ -43,6 +43,8 @@ jobs:
         art:
           - abbau
           - neuladen
+          - neuladen ohneFreigabe
+          - abbau ohneKlaenge
     steps: &schritte
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
@@ -62,5 +64,5 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        art: [ohneTon zerlegen, abbau, neuladen]
+        art: [abbau zerlegen, neuladen, neuladen ohneFreigabe]
     steps: *schritte

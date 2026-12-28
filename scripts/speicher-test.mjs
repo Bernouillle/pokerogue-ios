@@ -5,6 +5,7 @@
 // ohneTextAufschub, ohneTexturen, ohneKlaenge: je einen Verdaechtigen ausschalten.
 // abbau: im Titelbild nacheinander Texte, Toene, Bilder und Grafik wegnehmen, was wird frei?
 // neuladen: das Spiel mehrmals neu laden, bleibt altes liegen?
+// ohneFreigabe: zum Vergleich ohne web/aufraeumen.js.
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
@@ -23,6 +24,7 @@ const server = createServer((request, response) => {
   const file = join("site", name);
   if (!existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream" });
+  if (name === "app/aufraeumen.js" && options.includes("ohneFreigabe")) return response.end("");
   if (name === "app/text-upload.js" && options.includes("ohneTextAufschub")) return response.end("");
   const keep = name === "app/ton.js" && options.includes("klaengeBleiben");
   response.end(keep ? readFileSync(file, "utf8").replace("s.hasEnded = true;", "") : readFileSync(file));
@@ -141,14 +143,17 @@ if (options.includes("abbau") || options.includes("neuladen")) {
     report(label);
   };
   await step("Titelbild", () => {});
+  if (options.includes("zerlegen")) dissect();
   if (options.includes("abbau")) {
+    await step("Titelbild, spaeter", () => {});
+    await step("Ton angehalten", () => __pokerogue.game.sound.context.suspend());
+    await step("ohne Toene", () => {
+      const { audio } = __pokerogue.game.cache;
+      for (const key of audio.getKeys()) audio.remove(key);
+    });
+    await step("Ton geschlossen", () => __pokerogue.game.sound.context.close());
     await step("ohne Text-Zeichenflaechen", () => {
       for (const t of Object.values(__pokerogue.game.textures.list)) for (const s of t.source) if (s.image instanceof HTMLCanvasElement) s.image.width = s.image.height = 0;
-    });
-    await step("ohne Toene", () => {
-      const { cache, sound } = __pokerogue.game;
-      for (const key of cache.audio.getKeys()) cache.audio.remove(key);
-      return sound.context.close();
     });
     await step("ohne Bilder", () => {
       __pokerogue.game.loop.stop();
