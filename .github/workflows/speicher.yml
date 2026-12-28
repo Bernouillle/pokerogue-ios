@@ -31,16 +31,23 @@ jobs:
           path: site
           key: speicher-${{ github.run_id }}
 
+  # Auf Ubuntu, weil GitHub oft keinen Mac frei hat. WebKit ist dort im Kern dasselbe. Alle Messungen
+  # gleichzeitig, jede schaltet einen anderen Verdaechtigen aus.
   messen:
     needs: bauen
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Beide Messungen gleichzeitig. 240 s, weil die Abstuerze erst nach etlichen Minuten kamen.
     strategy:
       fail-fast: false
       matrix:
-        art: [ohneTon klaengeBleiben, ohneTon zerlegen]
-    steps:
+        art:
+          - ohneTon ohneZeichnen
+          - ohneTon ohneZeichnen klaengeBleiben
+          - ohneTon ohneZeichnen ohneTextAufschub
+          - ohneTon ohneZeichnen ohneTexturen
+          - ohneTon ohneZeichnen ohneKlaenge
+          - ohneTon
+    steps: &schritte
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
         with:
@@ -49,5 +56,15 @@ jobs:
           fail-on-cache-miss: true
       - run: |
           npm install --no-save --no-package-lock --silent playwright@1
-          npx playwright install webkit
+          npx playwright install --with-deps webkit
       - run: node scripts/speicher-test.mjs webkit 240 ${{ matrix.art }}
+
+  # Nur auf dem Mac laesst sich zeigen, woraus der Speicher besteht
+  zerlegen:
+    needs: bauen
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        art: [ohneTon zerlegen]
+    steps: *schritte

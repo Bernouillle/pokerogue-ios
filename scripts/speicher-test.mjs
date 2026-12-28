@@ -2,6 +2,7 @@
 //   node scripts/speicher-test.mjs [webkit|chromium] [Sekunden] [ohneMusik] [ohneTon] [ohneZeichnen]
 // ohneTon: gesperrter Ton wie in Safari nach einem Neustart ohne Beruehrung.
 // zerlegen: am Anfang und Ende auf dem Mac zeigen, woraus der Speicher der Seite besteht.
+// ohneTextAufschub, ohneTexturen, ohneKlaenge: je einen Verdaechtigen ausschalten.
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
@@ -20,6 +21,7 @@ const server = createServer((request, response) => {
   const file = join("site", name);
   if (!existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream" });
+  if (name === "app/text-upload.js" && options.includes("ohneTextAufschub")) return response.end("");
   const keep = name === "app/ton.js" && options.includes("klaengeBleiben");
   response.end(keep ? readFileSync(file, "utf8").replace("s.hasEnded = true;", "") : readFileSync(file));
 });
@@ -29,13 +31,21 @@ const browser =
 const { defaultBrowserType, ...phone } = devices["iPhone 15 landscape"];
 const context = await browser.newContext({ ...phone, locale: "de-DE" });
 
-await context.addInitScript(noDraw => {
+await context.addInitScript(({ noDraw, noTextures, noSounds }) => {
   const m = (window.__mem = { decodiert: 0, toene: 0, texturen: 0, texBytes: 0, texNeu: 0, puffer: 0, fbo: 0, canvas: 0, canvasBytes: 0, bilder: 0, blobs: 0, quellen: 0 });
   const decode = BaseAudioContext.prototype.decodeAudioData;
   BaseAudioContext.prototype.decodeAudioData = function (data, ok, bad) {
     const count = buffer => ((m.decodiert += buffer.length * buffer.numberOfChannels * 4), m.toene++, ok?.(buffer), buffer);
     return decode.call(this, data, count, bad);
   };
+  if (noSounds) {
+    BaseAudioContext.prototype.decodeAudioData = function (data, ok) {
+      const empty = this.createBuffer(1, 441, 44100);
+      ok?.(empty);
+      return Promise.resolve(empty);
+    };
+    AudioBufferSourceNode.prototype.start = function () {};
+  }
   const size = new WeakMap();
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
@@ -60,6 +70,7 @@ await context.addInitScript(noDraw => {
     wrap("deleteBuffer", () => m.puffer--);
     wrap("createFramebuffer", () => m.fbo++);
     wrap("deleteFramebuffer", () => m.fbo--);
+    if (noTextures) for (const n of ["texImage2D", "texSubImage2D"]) gl[n] = () => {};
     if (noDraw) for (const n of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) gl[n] = () => {};
     return gl;
   };
@@ -73,7 +84,7 @@ await context.addInitScript(noDraw => {
   const { createObjectURL, revokeObjectURL } = URL;
   URL.createObjectURL = b => (m.blobs++, createObjectURL.call(URL, b));
   URL.revokeObjectURL = u => (m.blobs--, revokeObjectURL.call(URL, u));
-}, noDraw);
+}, { noDraw, noTextures: options.includes("ohneTexturen"), noSounds: options.includes("ohneKlaenge") });
 
 const page = await context.newPage();
 page.on("crash", () => console.log("ABSTURZ"));
@@ -82,8 +93,16 @@ function processes() {
   const sums = {};
   for (const line of execSync("ps -axo rss=,command=", { maxBuffer: 1e8 }).toString().split("\n")) {
     const [, rss, command] = line.match(/^\s*(\d+)\s+(.*)$/) ?? [];
-    const kind = /WebContent|type=renderer/.test(command) ? "seite" : /WebKit.GPU|type=gpu-process/.test(command) ? "gpu" : null;
+    const kind = /WebContent|WebKitWebProcess|WPEWebProcess|type=renderer/.test(command) ? "seite" : /WebKit.GPU|type=gpu-process/.test(command) ? "gpu" : null;
     if (kind) sums[kind] = (sums[kind] ?? 0) + Math.round(rss / 1024);
+  }
+  // Linux: eigener Speicher und geteilter (Bilder) getrennt
+  if (process.platform === "linux" && engine === "webkit") {
+    for (const line of execSync("ps -axo pid=,command=").toString().split("\n")) {
+      if (!/WebKitWebProcess|WPEWebProcess/.test(line)) continue;
+      const smaps = readFileSync(`/proc/${line.trim().split(/\s+/)[0]}/smaps_rollup`, "utf8");
+      for (const [, name, kb] of smaps.matchAll(/^Pss_(Anon|File|Shmem):\s+(\d+)/gm)) sums[name] = (sums[name] ?? 0) + Math.round(kb / 1024);
+    }
   }
   return sums;
 }
