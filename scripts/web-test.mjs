@@ -316,6 +316,18 @@ try {
   check("Ohne Ton keine Musik im Speicher", !music.muted.length && !music.silent.length && music.asked.join() === "bw/evolution" && music.einstellung, JSON.stringify(music));
   check("Klaenge enden auch ohne Ton", music.ended);
   check("Fehlerbericht nennt den Speicher", /"bilderMB": [1-9]/.test(await page.evaluate(() => window.__bericht())));
+  const starts = await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("pokerogue-ios");
+        open.onerror = reject;
+        open.onsuccess = () => {
+          const request = open.result.transaction("kv").objectStore("kv").get("starts");
+          request.onsuccess = () => resolve(request.result);
+        };
+      }),
+  );
+  check("Letzte Starts nennen Laufzeit und Speicher", starts[0].liefMinuten >= 0 && /bilderMB/.test(starts[0].speicher), JSON.stringify(starts[0]).slice(0, 250));
   await outer.waitForFunction(() => window.__screenLocks === 0, null, { timeout: 30_000 }).catch(() => {});
   check("Ohne Autopilot darf der Bildschirm ausgehen", (await screen()).an === 0);
   check("Heilung endet auch ohne Ton", healing.phase === "PartyHealPhase" && healing.sekunden < 8, JSON.stringify(healing));

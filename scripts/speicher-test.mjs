@@ -5,7 +5,6 @@
 // ohneTextAufschub, ohneTexturen, ohneKlaenge: je einen Verdaechtigen ausschalten.
 // abbau: im Titelbild nacheinander Texte, Toene, Bilder und Grafik wegnehmen, was wird frei?
 // neuladen: das Spiel mehrmals neu laden, bleibt altes liegen?
-// ohneFreigabe: zum Vergleich ohne web/aufraeumen.js.
 // aufraeumen: jede Minute zeigen, was nach einer Speicherbereinigung uebrig bleibt.
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
@@ -25,7 +24,6 @@ const server = createServer((request, response) => {
   const file = join("site", name);
   if (!existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream" });
-  if (name === "app/aufraeumen.js" && options.includes("ohneFreigabe")) return response.end("");
   if (name === "app/text-upload.js" && options.includes("ohneTextAufschub")) return response.end("");
   const keep = name === "app/ton.js" && options.includes("klaengeBleiben");
   response.end(keep ? readFileSync(file, "utf8").replace("s.hasEnded = true;", "") : readFileSync(file));

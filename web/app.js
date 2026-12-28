@@ -114,9 +114,20 @@
   const restarts = previousReport.then(async previous => {
     const list = (await load("starts")) ?? [];
     const lastLines = (title, count) => (previous?.split(`${title}:\n`)[1]?.split("\n\n")[0] ?? "").trim().split("\n").slice(-count);
+    // Wie lange lief es davor, mit welcher Version und wie viel Speicher? Daran ist zu sehen, ob eine Aenderung wirkt
+    let before = {};
+    try {
+      before = JSON.parse(previous.split("\n\nVerlauf")[0]);
+    } catch {
+      // noch kein Bericht
+    }
     list.unshift({
       start: new Date().toISOString(),
       art: frame.starts > 1 ? "nur das Spiel" : "ganze App",
+      liefMinuten: Math.round((Date.parse(before.jetzt) - Date.parse(before.gestartet)) / 6_000) / 10,
+      version: before.version?.id,
+      ton: before.ton,
+      speicher: JSON.stringify(before.speicher),
       davor: [...lastLines("Verlauf", 3), ...lastLines("Autopilot", 2)],
     });
     await save("starts", list.slice(0, 15));
