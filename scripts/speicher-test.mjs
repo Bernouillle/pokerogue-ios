@@ -3,6 +3,8 @@
 // ohneTon: gesperrter Ton wie in Safari nach einem Neustart ohne Beruehrung.
 // zerlegen: am Anfang und Ende auf dem Mac zeigen, woraus der Speicher der Seite besteht.
 // ohneTextAufschub, ohneTexturen, ohneKlaenge: je einen Verdaechtigen ausschalten.
+// abbau: im Titelbild nacheinander Texte, Toene, Bilder und Grafik wegnehmen, was wird frei?
+// neuladen: das Spiel mehrmals neu laden, bleibt altes liegen?
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
@@ -130,6 +132,45 @@ if (options.includes("ohneMusik")) {
       throw new Error(`Musik aus: ${key}`);
     };
   });
+}
+const report = label => console.log(label.padEnd(34), JSON.stringify(processes()));
+if (options.includes("abbau") || options.includes("neuladen")) {
+  const step = async (label, change) => {
+    await page.evaluate(change);
+    await page.waitForTimeout(8_000);
+    report(label);
+  };
+  await step("Titelbild", () => {});
+  if (options.includes("abbau")) {
+    await step("ohne Text-Zeichenflaechen", () => {
+      for (const t of Object.values(__pokerogue.game.textures.list)) for (const s of t.source) if (s.image instanceof HTMLCanvasElement) s.image.width = s.image.height = 0;
+    });
+    await step("ohne Toene", () => {
+      const { cache, sound } = __pokerogue.game;
+      for (const key of cache.audio.getKeys()) cache.audio.remove(key);
+      return sound.context.close();
+    });
+    await step("ohne Bilder", () => {
+      __pokerogue.game.loop.stop();
+      for (const t of Object.values(__pokerogue.game.textures.list)) for (const s of t.source) if (s.image instanceof HTMLImageElement) ((s.image.src = "data:,"), (s.image = null));
+    });
+    await step("ohne WebGL", () => __pokerogue.game.renderer.gl.getExtension("WEBGL_lose_context").loseContext());
+  } else {
+    for (let i = 1; i <= 4; i++) {
+      await page.reload();
+      await page.waitForFunction(() => window.__autopilot?.version && !document.querySelector("#app-loading"), null, { timeout: 120_000 });
+      report(`${i}. Neuladen, sofort`);
+      await page.waitForTimeout(10_000);
+      report(`${i}. Neuladen, 10 s spaeter`);
+    }
+  }
+  await page.goto("about:blank");
+  for (const s of [2, 10]) {
+    await page.waitForTimeout(s * 1_000);
+    report(`leere Seite, ${s} s`);
+  }
+  await browser.close();
+  process.exit();
 }
 if (options.includes("ohneTon")) {
   await page.evaluate(() => {

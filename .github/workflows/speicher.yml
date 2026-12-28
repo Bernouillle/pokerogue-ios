@@ -41,12 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         art:
-          - ohneTon ohneZeichnen
-          - ohneTon ohneZeichnen klaengeBleiben
-          - ohneTon ohneZeichnen ohneTextAufschub
-          - ohneTon ohneZeichnen ohneTexturen
-          - ohneTon ohneZeichnen ohneKlaenge
-          - ohneTon
+          - abbau
+          - neuladen
     steps: &schritte
       - uses: actions/checkout@v5
       - uses: actions/cache/restore@v4
@@ -66,5 +62,5 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        art: [ohneTon zerlegen]
+        art: [ohneTon zerlegen, abbau, neuladen]
     steps: *schritte
