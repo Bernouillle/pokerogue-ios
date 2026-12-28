@@ -1,6 +1,7 @@
 // Misst, wie der Speicher waechst, waehrend der Autopilot spielt.
 //   node scripts/speicher-test.mjs [webkit|chromium] [Sekunden] [ohneMusik] [ohneTon] [ohneZeichnen]
 // ohneTon: gesperrter Ton wie in Safari nach einem Neustart ohne Beruehrung.
+// zerlegen: am Anfang und Ende auf dem Mac zeigen, woraus der Speicher der Seite besteht.
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
@@ -24,7 +25,7 @@ const server = createServer((request, response) => {
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const browser =
-  engine === "webkit" ? await webkit.launch() : await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  engine === "webkit" ? await webkit.launch({ env: { ...process.env, ...(options.includes("zerlegen") && { Malloc: "1", __XPC_Malloc: "1" }) } }) : await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const { defaultBrowserType, ...phone } = devices["iPhone 15 landscape"];
 const context = await browser.newContext({ ...phone, locale: "de-DE" });
 
@@ -86,6 +87,20 @@ function processes() {
   }
   return sums;
 }
+/** Nach Speicherarten (footprint) und die haeufigsten Objekte (heap). */
+function dissect() {
+  for (const line of execSync("ps -axo pid=,rss=,command=", { maxBuffer: 1e8 }).toString().split("\n")) {
+    if (!/WebKit\.WebContent/.test(line)) continue;
+    const pid = line.trim().split(/\s+/)[0];
+    for (const command of [`footprint ${pid} | head -60`, `heap -s ${pid} | head -90`]) {
+      try {
+        console.log(`--- ${command}\n${execSync(`sudo ${command}`, { maxBuffer: 1e8, timeout: 90_000 })}`);
+      } catch (error) {
+        console.log(`--- ${command}: ${error.message.slice(0, 300)}`);
+      }
+    }
+  }
+}
 await page.goto(`http://localhost:${server.address().port}${PREFIX}kern.html`);
 await page.waitForFunction(() => window.__autopilot?.version && !document.querySelector("#app-loading"), null, { timeout: 120_000 });
 await page.waitForTimeout(1_500);
@@ -116,6 +131,7 @@ for (let t = 0; t <= Number(seconds); t += 10) {
     return { welle: scene?.currentBattle?.waveIndex, runde: scene?.currentBattle?.turn, phase: scene?.phaseManager?.getCurrentPhase?.()?.phaseName, autopilot: window.__autopilot?.log?.at(-1)?.slice(0, 90), decodiertMB: mb(decodiert), tonSpeicherMB: mb(audio), texMB: mb(texBytes), ...rest, sounds: game.sound.sounds.length, verwaist, liste: Object.keys(game.textures.list).length, objekte: scene.children.list.length, heapMB: mb(performance.memory?.usedJSHeapSize ?? 0) };
   }).catch(error => ({ fehler: error.message.slice(0, 80) }));
   console.log(String(t).padStart(4), JSON.stringify(processes()), JSON.stringify(state));
+  if (options.includes("zerlegen") && (t === 60 || t === Number(seconds))) dissect();
   await page.waitForTimeout(10_000);
 }
 await browser.close();
