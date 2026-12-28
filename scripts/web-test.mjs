@@ -304,12 +304,12 @@ try {
     const { audio: cached } = scene.getScene("battle").cache;
     sound.play(cached.getKeys().find(key => cached.get(key).duration < 1));
     const [played] = sound.sounds.slice(-1);
-    await wait(2_500);
+    for (let i = 0; i < 40 && sound.sounds.includes(played); i++) await wait(250);
     const ended = !sound.sounds.includes(played);
     const silent = [...asked];
     sound.context.resume = resume;
     await sound.context.resume();
-    await Promise.race([last, wait(10_000)]);
+    await Promise.race([last, wait(30_000)]);
     delete load.audio;
     return { ended, muted, silent, asked, einstellung: JSON.parse(localStorage.getItem("settings")).audio.bgmStreaming };
   });
