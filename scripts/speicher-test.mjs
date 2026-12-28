@@ -6,6 +6,7 @@
 // abbau: im Titelbild nacheinander Texte, Toene, Bilder und Grafik wegnehmen, was wird frei?
 // neuladen: das Spiel mehrmals neu laden, bleibt altes liegen?
 // ohneFreigabe: zum Vergleich ohne web/aufraeumen.js.
+// aufraeumen: jede Minute zeigen, was nach einer Speicherbereinigung uebrig bleibt.
 // klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
@@ -145,7 +146,19 @@ if (options.includes("abbau") || options.includes("neuladen")) {
   await step("Titelbild", () => {});
   if (options.includes("zerlegen")) dissect();
   if (options.includes("abbau")) {
-    await step("Titelbild, spaeter", () => {});
+    const collect = async label => {
+      await page.requestGC();
+      await page.waitForTimeout(5_000);
+      report(label);
+    };
+    await collect("aufgeraeumt");
+    await step("5 s Pause", () => {
+      const { loop } = __pokerogue.game;
+      loop.sleep();
+      setTimeout(() => loop.wake(), 5_000);
+    });
+    await step("Spiel steht", () => __pokerogue.game.loop.sleep());
+    await collect("Spiel steht, aufgeraeumt");
     await step("Ton angehalten", () => __pokerogue.game.sound.context.suspend());
     await step("ohne Toene", () => {
       const { audio } = __pokerogue.game.cache;
@@ -196,6 +209,11 @@ for (let t = 0; t <= Number(seconds); t += 10) {
     return { welle: scene?.currentBattle?.waveIndex, runde: scene?.currentBattle?.turn, phase: scene?.phaseManager?.getCurrentPhase?.()?.phaseName, autopilot: window.__autopilot?.log?.at(-1)?.slice(0, 90), decodiertMB: mb(decodiert), tonSpeicherMB: mb(audio), texMB: mb(texBytes), ...rest, sounds: game.sound.sounds.length, verwaist, liste: Object.keys(game.textures.list).length, objekte: scene.children.list.length, heapMB: mb(performance.memory?.usedJSHeapSize ?? 0) };
   }).catch(error => ({ fehler: error.message.slice(0, 80) }));
   console.log(String(t).padStart(4), JSON.stringify(processes()), JSON.stringify(state));
+  if (options.includes("aufraeumen") && t % 60 === 0) {
+    await page.requestGC();
+    await page.waitForTimeout(3_000);
+    console.log("aufgeraeumt", JSON.stringify(processes()));
+  }
   if (options.includes("zerlegen") && (t === 60 || t === Number(seconds))) dissect();
   await page.waitForTimeout(10_000);
 }
