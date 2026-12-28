@@ -137,7 +137,8 @@
     if (!cache || !textures) return null;
     const mb = bytes => Math.round(bytes / 1e6);
     const pictures = Object.values(textures.list).flatMap(texture => texture.source);
-    const tracks = cache.audio.getKeys().map(key => cache.audio.get(key));
+    // Auch Klaenge halten ihre Daten, wenn das Spiel sie schon aus dem Zwischenspeicher genommen hat
+    const tracks = [...new Set([...cache.audio.getKeys().map(key => cache.audio.get(key)), ...(sound?.sounds ?? []).map(s => s.audioBuffer)])];
     return {
       bilder: pictures.length,
       bilderMB: mb(pictures.reduce((sum, s) => sum + s.width * s.height * 4, 0)),

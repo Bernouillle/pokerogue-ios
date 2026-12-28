@@ -300,15 +300,21 @@ try {
     await sound.context.suspend();
     sound.mute = false;
     const last = loadBgm("bw/evolution");
-    await wait(500);
+    // Klaenge enden trotzdem, sonst sammeln sie sich an
+    const { audio: cached } = scene.getScene("battle").cache;
+    sound.play(cached.getKeys().find(key => cached.get(key).duration < 1));
+    const [played] = sound.sounds.slice(-1);
+    await wait(2_500);
+    const ended = !sound.sounds.includes(played);
     const silent = [...asked];
     sound.context.resume = resume;
     await sound.context.resume();
     await Promise.race([last, wait(10_000)]);
     delete load.audio;
-    return { muted, silent, asked, einstellung: JSON.parse(localStorage.getItem("settings")).audio.bgmStreaming };
+    return { ended, muted, silent, asked, einstellung: JSON.parse(localStorage.getItem("settings")).audio.bgmStreaming };
   });
   check("Ohne Ton keine Musik im Speicher", !music.muted.length && !music.silent.length && music.asked.join() === "bw/evolution" && music.einstellung, JSON.stringify(music));
+  check("Klaenge enden auch ohne Ton", music.ended);
   check("Fehlerbericht nennt den Speicher", /"bilderMB": [1-9]/.test(await page.evaluate(() => window.__bericht())));
   await outer.waitForFunction(() => window.__screenLocks === 0, null, { timeout: 30_000 }).catch(() => {});
   check("Ohne Autopilot darf der Bildschirm ausgehen", (await screen()).an === 0);

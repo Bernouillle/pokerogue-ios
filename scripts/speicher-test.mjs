@@ -1,5 +1,7 @@
 // Misst, wie der Speicher waechst, waehrend der Autopilot spielt.
-//   node scripts/speicher-test.mjs [webkit|chromium] [Sekunden] [ohneMusik] [ohneZeichnen]
+//   node scripts/speicher-test.mjs [webkit|chromium] [Sekunden] [ohneMusik] [ohneTon] [ohneZeichnen]
+// ohneTon: gesperrter Ton wie in Safari nach einem Neustart ohne Beruehrung.
+// klaengeBleiben: zum Vergleich ohne das Aufraeumen in web/ton.js.
 // Ausgabe je 10 s: Welle, Speicher der Browserprozesse, dekodierte Toene, Texturen, Zeichenflaechen.
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -17,7 +19,8 @@ const server = createServer((request, response) => {
   const file = join("site", name);
   if (!existsSync(file) || !statSync(file).isFile()) return response.writeHead(404).end();
   response.writeHead(200, { "Content-Type": TYPES[name.split(".").pop()] ?? "application/octet-stream" });
-  response.end(readFileSync(file));
+  const keep = name === "app/ton.js" && options.includes("klaengeBleiben");
+  response.end(keep ? readFileSync(file, "utf8").replace("s.hasEnded = true;", "") : readFileSync(file));
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const browser =
@@ -94,6 +97,13 @@ if (options.includes("ohneMusik")) {
     };
   });
 }
+if (options.includes("ohneTon")) {
+  await page.evaluate(() => {
+    const { context } = __pokerogue.game.sound;
+    context.resume = () => Promise.resolve();
+    return context.suspend();
+  });
+}
 await page.click("#app-auto");
 for (let t = 0; t <= Number(seconds); t += 10) {
   const state = await page.evaluate(() => {
@@ -102,7 +112,7 @@ for (let t = 0; t <= Number(seconds); t += 10) {
     const mb = n => Math.round(n / 1e6);
     const { decodiert, texBytes, ...rest } = window.__mem;
     const verwaist = game.cache.audio.getKeys().filter(k => (game.cache.audio.get(k)?.duration ?? 0) > 15 && !game.sound.sounds.some(s => s.key === k)).length;
-    const audio = game.cache.audio.getKeys().map(k => game.cache.audio.get(k)).reduce((s, b) => s + (b?.length ?? 0) * (b?.numberOfChannels ?? 0) * 4, 0);
+    const audio = [...new Set([...game.cache.audio.getKeys().map(k => game.cache.audio.get(k)), ...game.sound.sounds.map(s => s.audioBuffer)])].reduce((s, b) => s + (b?.length ?? 0) * (b?.numberOfChannels ?? 0) * 4, 0);
     return { welle: scene?.currentBattle?.waveIndex, runde: scene?.currentBattle?.turn, phase: scene?.phaseManager?.getCurrentPhase?.()?.phaseName, autopilot: window.__autopilot?.log?.at(-1)?.slice(0, 90), decodiertMB: mb(decodiert), tonSpeicherMB: mb(audio), texMB: mb(texBytes), ...rest, sounds: game.sound.sounds.length, verwaist, liste: Object.keys(game.textures.list).length, objekte: scene.children.list.length, heapMB: mb(performance.memory?.usedJSHeapSize ?? 0) };
   }).catch(error => ({ fehler: error.message.slice(0, 80) }));
   console.log(String(t).padStart(4), JSON.stringify(processes()), JSON.stringify(state));

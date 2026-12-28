@@ -3,6 +3,8 @@
 //   - Musik nur stueckweise entpacken: die Einstellung des Spiels dafuer (BGM Streaming) einmal einschalten
 //   - solange nichts zu hoeren ist, gar keine Musik laden: Der Autopilot schaltet im Schnelldurchlauf stumm,
 //     und nach einem Neustart ohne Beruehrung sperrt Safari den Ton
+//   - Klaenge auch bei gesperrtem Ton enden lassen: Dann steht dessen Uhr, kein Ruf und kein Treffer waere je
+//     zu Ende, und das Spiel hielte alle fest (rund 3 je Sekunde), bis iOS die App nach einigen Minuten beendet
 //   - Musik wegwerfen, die erst fertig wurde, als das Spiel sie schon nicht mehr brauchte
 (() => {
   "use strict";
@@ -54,6 +56,20 @@
     });
     // Das laufende Stueck haelt seine Daten selbst
     replace("loadBgmBytes", key => cache.binary.remove(key));
+
+    const since = new WeakMap(); // Klang -> seit wann er ohne Ton "spielt"
+    setInterval(() => {
+      if (context.state === "running") return;
+      const now = performance.now();
+      for (const s of sound.sounds) {
+        if (!s.isPlaying || s.loop) continue;
+        if (!since.has(s)) since.set(s, now);
+        else if (now - since.get(s) > (s.duration / s.totalRate) * 1_000) {
+          since.delete(s);
+          s.hasEnded = true; // wie Phaser nach dem letzten Ton: meldet das Ende und raeumt auf
+        }
+      }
+    }, 500);
   }
 
   const search = setInterval(() => {
