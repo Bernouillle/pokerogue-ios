@@ -19,6 +19,22 @@
         height: 100%;
         border: 0;
       }
+      #pause {
+        position: fixed;
+        z-index: 1; /* ueber dem noch leeren Rahmen, sonst kommt kein Tippen an */
+        inset: 0;
+        display: grid;
+        place-content: center;
+        padding: 2rem;
+        border: 0;
+        background: none;
+        color: #fff;
+        font: 1.1rem/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      #pause[hidden] {
+        display: none;
+      }
     </style>
     <script>
       // Bleibt erhalten, wenn sich nur das Spiel neu laedt (app.js)
@@ -26,17 +42,51 @@
     </script>
   </head>
   <body>
-    <iframe name="spiel" src="./kern.html" title="PokeRogue" allow="autoplay; fullscreen; gamepad; screen-wake-lock; web-share"></iframe>
+    <button type="button" id="pause" hidden></button>
+    <iframe name="spiel" title="PokeRogue" allow="autoplay; fullscreen; gamepad; screen-wake-lock; web-share"></iframe>
     <script>
       const game = document.querySelector("iframe");
       const focus = () => game.contentWindow.focus();
       game.addEventListener("load", focus);
       window.addEventListener("focus", focus);
+
+      // Beendet iOS die App mehrmals kurz nacheinander, zeigt es nur noch "wiederholt ein Problem aufgetreten" und
+      // laedt nicht mehr neu. Nach einem Absturz in den ersten 90 Sekunden deshalb erst eine Pause, mit jedem
+      // weiteren laenger. Wer die App selbst schliesst oder wechselt, macht sie vorher unsichtbar: kein Absturz.
+      const KEY = "letzter-lauf";
+      const last = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      const quick = last?.sichtbar && last.bis - last.ab < 90_000 ? last.schnell + 1 : 0;
+      let from = Date.now();
+      const remember = () =>
+        localStorage.setItem(KEY, JSON.stringify({ ab: from, bis: Date.now(), sichtbar: document.visibilityState === "visible", schnell: quick }));
+      const pause = document.querySelector("#pause");
+      let wait = Math.min(quick, 5) * 60;
+      function begin() {
+        clearInterval(countdown);
+        pause.hidden = true;
+        from = Date.now();
+        remember();
+        setInterval(remember, 2_000);
+        document.addEventListener("visibilitychange", remember);
+        game.src = "./kern.html";
+      }
+      const tell = () => (pause.textContent = `iOS hat das Spiel beendet. Es geht in ${wait} Sekunden weiter. Tippen startet sofort.`);
+      const countdown = setInterval(() => (--wait > 0 ? tell() : begin()), 1_000);
+      if (wait) {
+        tell();
+        pause.hidden = false;
+        pause.onclick = begin;
+      } else begin();
+      addEventListener("pagehide", () => {
+        localStorage.removeItem(KEY);
+        document.removeEventListener("visibilitychange", remember);
+      });
+
       // Automodus an, aber das Spiel gibt zwei Minuten kein Lebenszeichen (etwa nach einem misslungenen Laden)
       let seen, silent = 0;
       setInterval(() => {
         const { autoMode, beat } = window.__rahmen;
-        silent = autoMode && document.visibilityState === "visible" && beat === seen ? silent + 10 : 0;
+        silent = autoMode && pause.hidden && document.visibilityState === "visible" && beat === seen ? silent + 10 : 0;
         seen = beat;
         if (silent < 120) return;
         silent = 0;

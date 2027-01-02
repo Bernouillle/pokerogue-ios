@@ -342,7 +342,13 @@ try {
   });
   await page.goto(root); // Spiel beenden, damit es nichts nachspeichert
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`${root}spiel.html`);
+  // iOS hat die App kurz nach dem Start beendet: erst Pause, sonst gibt es nach mehreren Abstuerzen auf
+  await outer.evaluate(() => localStorage.setItem("letzter-lauf", JSON.stringify({ ab: 0, bis: 20_000, sichtbar: true, schnell: 0 })));
+  await outer.goto(`${root}spiel.html`);
+  const pausing = await outer.evaluate(() => ({ text: document.querySelector("#pause:not([hidden])")?.textContent, spiel: !!document.querySelector("iframe").getAttribute("src") }));
+  await outer.screenshot({ path: "test-results/web-pause.png" });
+  await outer.click("#pause");
+  check("Pause nach schnellem Absturz", /in \d+ Sekunden/.test(pausing.text) && !pausing.spiel && (await outer.evaluate(() => !!document.querySelector("iframe").src)), JSON.stringify(pausing));
   await page.waitForSelector("dialog[open]", { timeout: 120_000 });
   await page.click("dialog button:not(.cancel)");
   await page.waitForFunction(key => window.pokerogueDesktop?.hadSave && localStorage.getItem(key), save.key, { timeout: 60_000 });
